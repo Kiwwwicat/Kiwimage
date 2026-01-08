@@ -10,7 +10,18 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=[
+        'numpy', 'PIL', 'Pillow', 'pandas', 'matplotlib', 'scipy', 'tkinter',
+        'test', 'unittest', 'xmlrpc', 'pydoc', 'doctest', 'argparse', 'optparse',
+        'PyQt5.QtNetwork', 'PyQt5.QtSql', 'PyQt5.QtTest', 'PyQt5.QtXml',
+        'PyQt5.QtDBus', 'PyQt5.QtDesigner', 'PyQt5.QtHelp', 'PyQt5.QtMultimedia',
+        'PyQt5.QtMultimediaWidgets', 'PyQt5.QtOpenGL', 'PyQt5.QtPositioning',
+        'PyQt5.QtLocation', 'PyQt5.QtQml', 'PyQt5.QtQuick', 'PyQt5.QtQuickWidgets',
+        'PyQt5.QtSensors', 'PyQt5.QtSerialPort', 'PyQt5.QtWebChannel',
+        'PyQt5.QtWebEngine', 'PyQt5.QtWebEngineCore', 'PyQt5.QtWebEngineWidgets',
+        'PyQt5.QtWebSockets', 'PyQt5.QtBluetooth', 'PyQt5.QtNfc',
+        'PyQt5.QtPrintSupport',
+    ],
     noarchive=False,
     optimize=0,
 )
@@ -35,4 +46,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    icon='icons/Kiwimage_main_icon.png',
 )

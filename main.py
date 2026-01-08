@@ -13,7 +13,6 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import Qt, QPoint, QSize, QSettings, pyqtSignal, QRectF, QSharedMemory
 from PyQt5.QtGui import QPixmap, QIcon, QImage, QPainter, QColor, QFont, QFontDatabase, QPen, QBrush, QPainterPath, QMovie
 from PyQt5.QtSvg import QSvgRenderer, QSvgWidget
-from PIL import Image
 
 # Get base path for assets
 if getattr(sys, 'frozen', False):
@@ -576,11 +575,11 @@ class ImageCard(QFrame):
         )
 
         if path:
-            # Get image dimensions
-            try:
-                with Image.open(path) as img:
-                    width, height = img.size
-            except:
+            # Get image dimensions using QImage
+            img = QImage(path)
+            if not img.isNull():
+                width, height = img.width(), img.height()
+            else:
                 width, height = 200, 200
 
             name = os.path.basename(path)
@@ -1194,11 +1193,11 @@ class MainWindow(QMainWindow):
         )
 
         if path:
-            # Get image dimensions
-            try:
-                with Image.open(path) as img:
-                    width, height = img.size
-            except:
+            # Get image dimensions using QImage
+            img = QImage(path)
+            if not img.isNull():
+                width, height = img.width(), img.height()
+            else:
                 width, height = 200, 200
 
             # Calculate initial scale
@@ -1377,7 +1376,8 @@ def main():
     load_fonts()
 
     window = MainWindow()
-    window.show()
+    # Start minimized to tray (don't show main window)
+    window.hide()
 
     sys.exit(app.exec_())
 
