@@ -1,0 +1,14 @@
+# Build artifacts
+build/
+dist/
+*.pyc
+__pycache__/
+
+# IDE
+.vscode/
+.idea/
+.claude/
+
+# Temp files
+*.tmp
+nul
