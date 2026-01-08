@@ -10,7 +10,7 @@ from PyQt5.QtWidgets import (
     QSystemTrayIcon, QMenu, QAction, QDialog, QSpinBox, QMessageBox,
     QGraphicsDropShadowEffect, QSizePolicy
 )
-from PyQt5.QtCore import Qt, QPoint, QSize, QSettings, pyqtSignal, QRectF
+from PyQt5.QtCore import Qt, QPoint, QSize, QSettings, pyqtSignal, QRectF, QSharedMemory
 from PyQt5.QtGui import QPixmap, QIcon, QImage, QPainter, QColor, QFont, QFontDatabase, QPen, QBrush, QPainterPath, QMovie
 from PyQt5.QtSvg import QSvgRenderer, QSvgWidget
 from PIL import Image
@@ -1364,6 +1364,13 @@ class MainWindow(QMainWindow):
 
 def main():
     app = QApplication(sys.argv)
+
+    # Single instance check using shared memory
+    shared_memory = QSharedMemory("KiwimageAppInstance")
+    if not shared_memory.create(1):
+        # Another instance is already running
+        sys.exit(0)
+
     app.setQuitOnLastWindowClosed(False)
 
     # Load fonts
