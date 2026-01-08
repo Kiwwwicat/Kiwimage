@@ -906,7 +906,7 @@ class HelpDialog(QDialog):
             }
         """)
         desc_layout = QVBoxLayout(desc_frame)
-        desc_layout.setContentsMargins(24, 20, 24, 20)
+        desc_layout.setContentsMargins(24, 28, 24, 28)
 
         desc = QLabel("이미지를 배경화면 위에 스티커처럼 표시할 수 있는 어플리케이션입니다. 이미지 위치를 바탕화면에 고정할 수도, 최상단으로 고정할 수도 있습니다.")
         desc.setFont(QFont(FONT_FAMILY, 11))
