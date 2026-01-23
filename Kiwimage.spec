@@ -46,5 +46,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon='icons/Kiwimage_main_icon.png',
+    icon='icons/Kiwimage_main_icon.ico',
 )

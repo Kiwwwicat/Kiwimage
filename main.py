@@ -2,7 +2,6 @@ import sys
 import os
 import json
 import webbrowser
-import shutil
 import winreg
 from PyQt5.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
@@ -10,7 +9,7 @@ from PyQt5.QtWidgets import (
     QSystemTrayIcon, QMenu, QAction, QDialog, QSpinBox, QMessageBox,
     QGraphicsDropShadowEffect, QSizePolicy
 )
-from PyQt5.QtCore import Qt, QPoint, QSize, QSettings, pyqtSignal, QRectF, QSharedMemory, QEvent
+from PyQt5.QtCore import Qt, QPoint, QSize, pyqtSignal, QRectF, QSharedMemory, QEvent
 from PyQt5.QtGui import QPixmap, QIcon, QImage, QPainter, QColor, QFont, QFontDatabase, QPen, QBrush, QPainterPath, QMovie
 from PyQt5.QtSvg import QSvgRenderer, QSvgWidget
 
@@ -644,11 +643,9 @@ class ImageCard(QFrame):
         return super().eventFilter(obj, event)
 
     def on_toggle(self, enabled):
-        print(f"[DEBUG] ImageCard.on_toggle called: image_id={self.image_id}, enabled={enabled}")
         self.toggle_label.setText("ON" if enabled else "OFF")
         self.toggle_label.setStyleSheet(f"color: {'#6F6C78' if enabled else '#A19FA9'};")
         self.toggle_requested.emit(self.image_id, enabled)
-        print(f"[DEBUG] toggle_requested signal emitted")
 
     def on_position_change(self, position):
         for btn, pos in [(self.bottom_btn, 'bottom'), (self.top_btn, 'top')]:
@@ -971,13 +968,13 @@ class CreditDialog(QDialog):
         layout.addSpacing(13)
 
         # UI credit
-        ui_title = QLabel("UI")
+        ui_title = QLabel("UI Design")
         ui_title.setFont(get_font(11, QFont.Bold))
         ui_title.setStyleSheet("color: #6F6C78; border: none;")
         ui_title.setAlignment(Qt.AlignCenter)
         layout.addWidget(ui_title)
 
-        ui_credit = QLabel("냐하(@nyahyanyahya)")
+        ui_credit = QLabel("냐하(@D_nhya)")
         ui_credit.setFont(get_font(11, QFont.Bold))
         ui_credit.setStyleSheet("color: #6F6C78; border: none;")
         ui_credit.setAlignment(Qt.AlignCenter)
@@ -1144,7 +1141,7 @@ class HelpDialog(QDialog):
             }
         """)
         link_btn.setCursor(Qt.PointingHandCursor)
-        link_btn.clicked.connect(lambda: webbrowser.open("https://www.postype.com"))
+        link_btn.clicked.connect(lambda: webbrowser.open("https://posty.pe/dwjrl3"))
         layout.addWidget(link_btn, alignment=Qt.AlignCenter)
 
         layout.addStretch()
@@ -1321,13 +1318,13 @@ class MainWindow(QMainWindow):
         # Tray menu
         menu = QMenu()
 
-        show_action = QAction("Settings", self)
+        show_action = QAction("앱 열기", self)
         show_action.triggered.connect(self.show)
         menu.addAction(show_action)
 
         menu.addSeparator()
 
-        quit_action = QAction("Exit", self)
+        quit_action = QAction("종료", self)
         quit_action.triggered.connect(QApplication.quit)
         menu.addAction(quit_action)
 
@@ -1493,20 +1490,16 @@ class MainWindow(QMainWindow):
         self.refresh_image_list()
 
     def toggle_image(self, image_id, enabled):
-        print(f"[DEBUG] MainWindow.toggle_image called: image_id={image_id}, enabled={enabled}")
         for img in self.config.get('images', []):
             if img['id'] == image_id:
-                print(f"[DEBUG] Found image in config, updating enabled to {enabled}")
                 img['enabled'] = enabled
                 save_config(self.config)
 
                 if enabled:
                     if image_id not in self.overlays:
-                        print(f"[DEBUG] Creating overlay for {image_id}")
                         self.create_overlay(img)
                 else:
                     if image_id in self.overlays:
-                        print(f"[DEBUG] Closing overlay for {image_id}")
                         overlay = self.overlays.pop(image_id)
                         overlay.cleanup()
                         overlay.hide()
@@ -1669,6 +1662,10 @@ class MainWindow(QMainWindow):
 
 def main():
     app = QApplication(sys.argv)
+
+    # Set application icon for taskbar
+    if os.path.exists(APP_ICON_PATH):
+        app.setWindowIcon(QIcon(APP_ICON_PATH))
 
     # Single instance check using shared memory
     shared_memory = QSharedMemory("KiwimageAppInstance")

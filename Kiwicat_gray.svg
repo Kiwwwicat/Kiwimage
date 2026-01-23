@@ -1,67 +1,53 @@
-<svg width="36" height="36" viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg">
-  <!-- Body fill -->
-  <rect x="7" y="12" width="1" height="13" fill="#827F8D"/>
-  <rect x="8" y="11" width="1" height="15" fill="#827F8D"/>
-  <rect x="9" y="10" width="1" height="16" fill="#827F8D"/>
-  <rect x="10" y="9" width="16" height="18" fill="#827F8D"/>
-  <rect x="26" y="10" width="1" height="16" fill="#827F8D"/>
-  <rect x="27" y="11" width="1" height="15" fill="#827F8D"/>
-  <rect x="28" y="12" width="1" height="13" fill="#827F8D"/>
-  <!-- Left ear -->
-  <rect x="11" y="7" width="4" height="2" fill="#827F8D"/>
-  <rect x="12" y="6" width="2" height="1" fill="#827F8D"/>
-  <!-- Right ear -->
-  <rect x="21" y="7" width="4" height="2" fill="#827F8D"/>
-  <rect x="22" y="6" width="2" height="1" fill="#827F8D"/>
-  <!-- Inner ears (light) -->
-  <rect x="12" y="7" width="1" height="1" fill="#F0F1F5"/>
-  <rect x="23" y="7" width="1" height="1" fill="#F0F1F5"/>
-  <!-- Eyes -->
-  <rect x="13" y="15" width="1" height="1" fill="#413D56"/>
-  <rect x="22" y="15" width="1" height="1" fill="#413D56"/>
-  <!-- Cheek marks -->
-  <rect x="9" y="16" width="2" height="1" fill="#413D56"/>
-  <rect x="25" y="16" width="2" height="1" fill="#413D56"/>
-  <!-- Nose/mouth -->
-  <rect x="17" y="17" width="2" height="1" fill="#413D56"/>
-  <rect x="15" y="18" width="2" height="1" fill="#413D56"/>
-  <rect x="19" y="18" width="2" height="1" fill="#413D56"/>
-  <!-- Mouth area (light) -->
-  <rect x="14" y="24" width="8" height="1" fill="#F0F1F5"/>
-  <rect x="12" y="25" width="12" height="1" fill="#F0F1F5"/>
-  <rect x="11" y="26" width="14" height="2" fill="#F0F1F5"/>
-  <rect x="13" y="28" width="10" height="1" fill="#F0F1F5"/>
-  <!-- Outline -->
-  <rect x="12" y="5" width="1" height="1" fill="#B4B4C3"/>
-  <rect x="23" y="5" width="1" height="1" fill="#B4B4C3"/>
-  <rect x="11" y="6" width="1" height="1" fill="#B4B4C3"/>
-  <rect x="13" y="6" width="1" height="1" fill="#B4B4C3"/>
-  <rect x="22" y="6" width="1" height="1" fill="#B4B4C3"/>
-  <rect x="24" y="6" width="1" height="1" fill="#B4B4C3"/>
-  <rect x="10" y="7" width="1" height="2" fill="#B4B4C3"/>
-  <rect x="14" y="7" width="1" height="1" fill="#B4B4C3"/>
-  <rect x="21" y="7" width="1" height="1" fill="#B4B4C3"/>
-  <rect x="25" y="7" width="1" height="2" fill="#B4B4C3"/>
-  <rect x="15" y="8" width="6" height="1" fill="#B4B4C3"/>
-  <rect x="9" y="9" width="1" height="1" fill="#B4B4C3"/>
-  <rect x="26" y="9" width="1" height="1" fill="#B4B4C3"/>
-  <rect x="8" y="10" width="1" height="1" fill="#B4B4C3"/>
-  <rect x="27" y="10" width="1" height="1" fill="#B4B4C3"/>
-  <rect x="7" y="11" width="1" height="1" fill="#B4B4C3"/>
-  <rect x="28" y="11" width="1" height="1" fill="#B4B4C3"/>
-  <rect x="6" y="12" width="1" height="2" fill="#B4B4C3"/>
-  <rect x="29" y="12" width="1" height="2" fill="#B4B4C3"/>
-  <rect x="5" y="14" width="1" height="10" fill="#B4B4C3"/>
-  <rect x="30" y="14" width="1" height="10" fill="#B4B4C3"/>
-  <rect x="6" y="24" width="1" height="1" fill="#B4B4C3"/>
-  <rect x="29" y="24" width="1" height="1" fill="#B4B4C3"/>
-  <rect x="7" y="25" width="1" height="1" fill="#B4B4C3"/>
-  <rect x="28" y="25" width="1" height="1" fill="#B4B4C3"/>
-  <rect x="8" y="26" width="1" height="1" fill="#B4B4C3"/>
-  <rect x="27" y="26" width="1" height="1" fill="#B4B4C3"/>
-  <rect x="9" y="27" width="2" height="1" fill="#B4B4C3"/>
-  <rect x="25" y="27" width="2" height="1" fill="#B4B4C3"/>
-  <rect x="11" y="28" width="2" height="1" fill="#B4B4C3"/>
-  <rect x="23" y="28" width="2" height="1" fill="#B4B4C3"/>
-  <rect x="13" y="29" width="10" height="1" fill="#B4B4C3"/>
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M17 19H15V18H17V19Z" fill="#413D56"/>
+<path d="M21 18V19H19V18H21Z" fill="#413D56"/>
+<path d="M19 18H17V17H19V18Z" fill="#413D56"/>
+<path d="M11 17H9V16H11V17Z" fill="#413D56"/>
+<path d="M27 17H25V16H27V17Z" fill="#413D56"/>
+<path d="M14 16H13V15H14V16Z" fill="#413D56"/>
+<path d="M23 16H22V15H23V16Z" fill="#413D56"/>
+<path d="M15 9H11V8H15V9Z" fill="#413D56"/>
+<path d="M25 9H21V8H25V9Z" fill="#413D56"/>
+<path fill-rule="evenodd" clip-rule="evenodd" d="M26 10H27V11H28V12H29V14H30V24H29V25H28V26H27V27H25V26H24V25H22V24H14V25H12V26H11V27H9V26H8V25H7V24H6V14H7V12H8V11H9V10H10V9H26V10ZM17 18H15V19H17V18H19V17H17V18ZM19 19H21V18H19V19ZM9 17H11V16H9V17ZM25 17H27V16H25V17ZM13 16H14V15H13V16ZM22 16H23V15H22V16Z" fill="#827F8D"/>
+<path d="M12 8H11V7H12V8Z" fill="#827F8D"/>
+<path d="M14 8H13V7H14V8Z" fill="#827F8D"/>
+<path d="M23 8H22V7H23V8Z" fill="#827F8D"/>
+<path d="M25 8H24V7H25V8Z" fill="#827F8D"/>
+<path d="M13 7H12V6H13V7Z" fill="#827F8D"/>
+<path d="M24 7H23V6H24V7Z" fill="#827F8D"/>
+<path d="M22 25H24V26H25V28H23V29H13V28H11V26H12V25H14V24H22V25Z" fill="#F0F1F5"/>
+<path d="M13 8H12V7H13V8Z" fill="#F0F1F5"/>
+<path d="M24 8H23V7H24V8Z" fill="#F0F1F5"/>
+<path d="M23 29V30H13V29H23Z" fill="#B4B4C3"/>
+<path d="M13 29H11V28H13V29Z" fill="#B4B4C3"/>
+<path d="M25 29H23V28H25V29Z" fill="#B4B4C3"/>
+<path d="M11 28H9V27H11V28Z" fill="#B4B4C3"/>
+<path d="M27 28H25V27H27V28Z" fill="#B4B4C3"/>
+<path d="M9 27H8V26H9V27Z" fill="#B4B4C3"/>
+<path d="M28 27H27V26H28V27Z" fill="#B4B4C3"/>
+<path d="M8 26H7V25H8V26Z" fill="#B4B4C3"/>
+<path d="M29 26H28V25H29V26Z" fill="#B4B4C3"/>
+<path d="M7 25H6V24H7V25Z" fill="#B4B4C3"/>
+<path d="M30 25H29V24H30V25Z" fill="#B4B4C3"/>
+<path d="M6 24H5V14H6V24Z" fill="#B4B4C3"/>
+<path d="M31 24H30V14H31V24Z" fill="#B4B4C3"/>
+<path d="M7 14H6V12H7V14Z" fill="#B4B4C3"/>
+<path d="M30 14H29V12H30V14Z" fill="#B4B4C3"/>
+<path d="M8 12H7V11H8V12Z" fill="#B4B4C3"/>
+<path d="M29 12H28V11H29V12Z" fill="#B4B4C3"/>
+<path d="M9 11H8V10H9V11Z" fill="#B4B4C3"/>
+<path d="M28 11H27V10H28V11Z" fill="#B4B4C3"/>
+<path d="M10 10H9V9H10V10Z" fill="#B4B4C3"/>
+<path d="M27 10H26V9H27V10Z" fill="#B4B4C3"/>
+<path d="M11 9H10V7H11V9Z" fill="#B4B4C3"/>
+<path d="M21 9H15V8H21V9Z" fill="#B4B4C3"/>
+<path d="M26 9H25V7H26V9Z" fill="#B4B4C3"/>
+<path d="M15 8H14V7H15V8Z" fill="#B4B4C3"/>
+<path d="M22 8H21V7H22V8Z" fill="#B4B4C3"/>
+<path d="M12 7H11V6H12V7Z" fill="#B4B4C3"/>
+<path d="M14 7H13V6H14V7Z" fill="#B4B4C3"/>
+<path d="M23 7H22V6H23V7Z" fill="#B4B4C3"/>
+<path d="M25 7H24V6H25V7Z" fill="#B4B4C3"/>
+<path d="M13 6H12V5H13V6Z" fill="#B4B4C3"/>
+<path d="M24 6H23V5H24V6Z" fill="#B4B4C3"/>
 </svg>
