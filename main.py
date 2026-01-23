@@ -4,7 +4,6 @@ import json
 import webbrowser
 import winreg
 import ctypes
-from ctypes import wintypes
 from PyQt5.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QLabel, QScrollArea, QFrame, QSlider, QFileDialog,
@@ -754,10 +753,14 @@ class ImageCard(QFrame):
             # Update UI
             pixmap = QPixmap(path)
             if not pixmap.isNull():
-                pixmap = pixmap.scaled(130, 87, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                pixmap = pixmap.scaled(130, 100, Qt.KeepAspectRatio, Qt.SmoothTransformation)
                 self.thumb_label.setPixmap(pixmap)
 
-            self.name_label.setText(name)
+            # Elide long text with ellipsis
+            from PyQt5.QtGui import QFontMetrics
+            font_metrics = QFontMetrics(self.name_label.font())
+            elided_name = font_metrics.elidedText(name, Qt.ElideRight, 180)
+            self.name_label.setText(elided_name)
             self.size_label.setText(f"{width} × {height}px")
 
             # Emit signal to update config
@@ -1532,12 +1535,12 @@ class MainWindow(QMainWindow):
             self.create_overlay(img_data)
 
     def delete_image(self, image_id):
-        # Close overlay
+        # Close overlay (delayed to avoid potential crashes)
         if image_id in self.overlays:
             overlay = self.overlays.pop(image_id)
             overlay.cleanup()
             overlay.hide()
-            overlay.deleteLater()
+            QTimer.singleShot(0, overlay.deleteLater)
 
         # Remove from config
         self.config['images'] = [img for img in self.config.get('images', []) if img['id'] != image_id]
@@ -1558,7 +1561,7 @@ class MainWindow(QMainWindow):
                         overlay = self.overlays.pop(image_id)
                         overlay.cleanup()
                         overlay.hide()
-                        overlay.deleteLater()
+                        QTimer.singleShot(0, overlay.deleteLater)
                 break
 
     def change_position(self, image_id, position):
