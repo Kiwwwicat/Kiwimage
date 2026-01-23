@@ -3,13 +3,15 @@ import os
 import json
 import webbrowser
 import winreg
+import ctypes
+from ctypes import wintypes
 from PyQt5.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QLabel, QScrollArea, QFrame, QSlider, QFileDialog,
     QSystemTrayIcon, QMenu, QAction, QDialog, QSpinBox, QMessageBox,
     QGraphicsDropShadowEffect, QSizePolicy
 )
-from PyQt5.QtCore import Qt, QPoint, QSize, pyqtSignal, QRectF, QSharedMemory, QEvent
+from PyQt5.QtCore import Qt, QPoint, QSize, pyqtSignal, QRectF, QSharedMemory, QEvent, QTimer
 from PyQt5.QtNetwork import QLocalServer, QLocalSocket
 from PyQt5.QtGui import QPixmap, QIcon, QImage, QPainter, QColor, QFont, QFontDatabase, QPen, QBrush, QPainterPath, QMovie
 from PyQt5.QtSvg import QSvgRenderer, QSvgWidget
@@ -93,6 +95,13 @@ class OverlayWindow(QWidget):
     scale_change_requested = pyqtSignal(str, int)  # Signal to change scale (id, scale)
     open_scale_dialog_requested = pyqtSignal(str)  # Signal to open scale dialog (id)
 
+    # Windows API constants for SetWindowPos
+    HWND_TOPMOST = -1
+    HWND_NOTOPMOST = -2
+    SWP_NOMOVE = 0x0002
+    SWP_NOSIZE = 0x0001
+    SWP_NOACTIVATE = 0x0010
+
     def __init__(self, image_data, parent=None):
         super().__init__(parent)
         self.image_data = image_data
@@ -102,6 +111,13 @@ class OverlayWindow(QWidget):
         self.movie = None  # For GIF animation
         self.gif_label = None  # QLabel for GIF display
         self.pixmap = QPixmap()
+        self.is_topmost = image_data.get('position', 'bottom') == 'top'
+
+        # Timer to periodically re-apply topmost state
+        self.topmost_timer = QTimer(self)
+        self.topmost_timer.timeout.connect(self.set_topmost)
+        if self.is_topmost:
+            self.topmost_timer.start(500)  # Re-apply every 500ms
 
         # Window flags for transparent overlay
         position = image_data.get('position', 'bottom')
@@ -127,6 +143,24 @@ class OverlayWindow(QWidget):
                 (screen.width() - self.width()) // 2,
                 (screen.height() - self.height()) // 2
             )
+
+    def set_topmost(self):
+        """Set window as topmost using Windows API"""
+        if self.is_topmost:
+            hwnd = int(self.winId())
+            ctypes.windll.user32.SetWindowPos(
+                hwnd,
+                self.HWND_TOPMOST,
+                0, 0, 0, 0,
+                self.SWP_NOMOVE | self.SWP_NOSIZE | self.SWP_NOACTIVATE
+            )
+
+    def showEvent(self, event):
+        """Called when window is shown"""
+        super().showEvent(event)
+        # Apply topmost using Windows API after window is shown
+        if self.is_topmost:
+            QTimer.singleShot(50, self.set_topmost)
 
     def load_image(self):
         """Load and scale the image (supports static images and animated GIFs)"""
@@ -310,20 +344,40 @@ class OverlayWindow(QWidget):
         """)
 
         menu.exec_(event.globalPos())
+        # Re-apply topmost after context menu closes
+        if self.is_topmost:
+            QTimer.singleShot(50, self.set_topmost)
+
+    def event(self, event):
+        """Handle events to maintain topmost state"""
+        result = super().event(event)
+        # Re-apply topmost on window state changes that might reset it
+        if self.is_topmost and event.type() in (QEvent.WindowActivate, QEvent.Show, QEvent.WindowStateChange):
+            QTimer.singleShot(50, self.set_topmost)
+        return result
 
     def update_position_mode(self, position):
         """Update whether window stays on top or bottom"""
+        self.is_topmost = (position == 'top')
         if position == 'top':
             flags = Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
+            self.topmost_timer.start(500)  # Start timer for topmost
         else:
             flags = Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnBottomHint
+            self.topmost_timer.stop()  # Stop timer for bottom
 
         self.setWindowFlags(flags)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.show()
+        # Apply topmost using Windows API
+        if self.is_topmost:
+            QTimer.singleShot(50, self.set_topmost)
 
     def cleanup(self):
         """Stop movie and clean up resources before deletion"""
+        # Stop topmost timer
+        if hasattr(self, 'topmost_timer'):
+            self.topmost_timer.stop()
         if self.movie is not None:
             self.movie.stop()
             self.movie = None
@@ -1383,12 +1437,12 @@ class MainWindow(QMainWindow):
                 img['enabled'] = False
                 save_config(self.config)
                 break
-        # Close the overlay
+        # Close the overlay (delayed to avoid crash during context menu)
         if image_id in self.overlays:
             overlay = self.overlays.pop(image_id)
             overlay.cleanup()
             overlay.hide()
-            overlay.deleteLater()
+            QTimer.singleShot(0, overlay.deleteLater)
         # Update UI
         self.refresh_image_list()
 
@@ -1581,14 +1635,15 @@ class MainWindow(QMainWindow):
                 img['scale'] = scale
                 save_config(self.config)
 
-                # Recreate overlay with new scale
+                # Recreate overlay with new scale (delayed to avoid crash during context menu)
                 if image_id in self.overlays:
                     overlay = self.overlays.pop(image_id)
                     overlay.cleanup()
                     overlay.hide()
                     overlay.deleteLater()
                     if img.get('enabled', True):
-                        self.create_overlay(img)
+                        # Delay creation to let Qt finish processing context menu events
+                        QTimer.singleShot(0, lambda img_data=img: self.create_overlay(img_data))
                 break
 
     def change_image(self, image_id, path, name, width, height):
@@ -1608,7 +1663,8 @@ class MainWindow(QMainWindow):
                     overlay.hide()
                     overlay.deleteLater()
                     if img.get('enabled', True):
-                        self.create_overlay(img)
+                        # Delay creation to ensure proper cleanup
+                        QTimer.singleShot(0, lambda img_data=img: self.create_overlay(img_data))
                 break
 
     def toggle_autostart(self):
