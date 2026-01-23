@@ -12,3 +12,9 @@ __pycache__/
 # Temp files
 *.tmp
 nul
+
+# Screenshots (not needed for build)
+assets/screenshots/
+
+# Project instructions
+CLAUDE.md
