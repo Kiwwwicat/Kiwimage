@@ -209,6 +209,7 @@ class OverlayWindow(QWidget):
 
                 # Use QMovie for animated GIFs
                 self.movie = QMovie(path)
+                self.movie.setCacheMode(QMovie.CacheAll)  # Cache all frames to reduce CPU usage
                 if self.movie.isValid():
                     # Get original size from first frame
                     if self.movie.jumpToFrame(0):
@@ -1081,7 +1082,7 @@ class CreditDialog(QDialog):
         layout.addSpacing(20)
 
         # Version info
-        version = QLabel("Version 1.0.0\nRelease 2026.01.23")
+        version = QLabel("Version 1.0.1\nRelease 2026.01.23")
         version.setFont(get_font(11, QFont.Bold))
         version.setStyleSheet("color: #6F6C78; border: none; line-height: 100%;")
         version.setAlignment(Qt.AlignCenter)
