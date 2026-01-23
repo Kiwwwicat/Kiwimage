@@ -93,6 +93,8 @@ class OverlayWindow(QWidget):
     show_main_requested = pyqtSignal()  # Signal to show main window
     scale_change_requested = pyqtSignal(str, int)  # Signal to change scale (id, scale)
     open_scale_dialog_requested = pyqtSignal(str)  # Signal to open scale dialog (id)
+    bring_to_front_requested = pyqtSignal(str)  # Signal to bring overlay to front
+    send_to_back_requested = pyqtSignal(str)  # Signal to send overlay to back
 
     # Windows API constants for SetWindowPos
     HWND_TOPMOST = -1
@@ -111,12 +113,6 @@ class OverlayWindow(QWidget):
         self.gif_label = None  # QLabel for GIF display
         self.pixmap = QPixmap()
         self.is_topmost = image_data.get('position', 'bottom') == 'top'
-
-        # Timer to periodically re-apply topmost state
-        self.topmost_timer = QTimer(self)
-        self.topmost_timer.timeout.connect(self.set_topmost)
-        if self.is_topmost:
-            self.topmost_timer.start(500)  # Re-apply every 500ms
 
         # Window flags for transparent overlay
         position = image_data.get('position', 'bottom')
@@ -145,49 +141,89 @@ class OverlayWindow(QWidget):
 
     def set_topmost(self):
         """Set window as topmost using Windows API"""
-        if self.is_topmost:
-            hwnd = int(self.winId())
-            ctypes.windll.user32.SetWindowPos(
-                hwnd,
-                self.HWND_TOPMOST,
-                0, 0, 0, 0,
-                self.SWP_NOMOVE | self.SWP_NOSIZE | self.SWP_NOACTIVATE
-            )
+        if self.is_topmost and self.isVisible():
+            try:
+                hwnd = int(self.winId())
+                # Use ctypes with proper argument types for 64-bit compatibility
+                SetWindowPos = ctypes.windll.user32.SetWindowPos
+                SetWindowPos.argtypes = [
+                    ctypes.c_void_p,  # HWND
+                    ctypes.c_void_p,  # HWND hWndInsertAfter
+                    ctypes.c_int,     # X
+                    ctypes.c_int,     # Y
+                    ctypes.c_int,     # cx
+                    ctypes.c_int,     # cy
+                    ctypes.c_uint     # uFlags
+                ]
+                SetWindowPos.restype = ctypes.c_bool
 
-    def showEvent(self, event):
-        """Called when window is shown"""
-        super().showEvent(event)
-        # Apply topmost using Windows API after window is shown
-        if self.is_topmost:
-            QTimer.singleShot(50, self.set_topmost)
+                # HWND_TOPMOST = (HWND)-1 = 0xFFFFFFFFFFFFFFFF on 64-bit
+                HWND_TOPMOST = ctypes.c_void_p(-1)
 
-    def load_image(self):
-        """Load and scale the image (supports static images and animated GIFs)"""
+                SetWindowPos(
+                    ctypes.c_void_p(hwnd),
+                    HWND_TOPMOST,
+                    0, 0, 0, 0,
+                    self.SWP_NOMOVE | self.SWP_NOSIZE | self.SWP_NOACTIVATE
+                )
+            except Exception:
+                pass
+
+    def load_image(self, preview_mode=False):
+        """Load and scale the image (supports static images and animated GIFs)
+
+        Args:
+            preview_mode: If True, reuse existing QMovie for GIFs instead of recreating
+        """
         path = self.image_data.get('path', '')
         scale = self.image_data.get('scale', 100) / 100.0
-
-        # Clean up existing movie and gif_label before reloading
-        if self.movie is not None:
-            self.movie.stop()
-            self.movie = None
-        if self.gif_label is not None:
-            self.gif_label.hide()
-            self.gif_label.deleteLater()
-            self.gif_label = None
 
         if os.path.exists(path):
             # Check if it's a GIF
             is_gif = path.lower().endswith('.gif')
 
             if is_gif:
+                # For preview mode, only update scale if movie exists - never recreate
+                if preview_mode:
+                    if self.movie is not None and self.gif_label is not None:
+                        try:
+                            original_width = self.image_data.get('width', 100)
+                            original_height = self.image_data.get('height', 100)
+                            new_width = max(1, int(original_width * scale))
+                            new_height = max(1, int(original_height * scale))
+                            self.movie.setScaledSize(QSize(new_width, new_height))
+                            self.gif_label.setFixedSize(new_width, new_height)
+                            self.setFixedSize(new_width, new_height)
+                        except Exception:
+                            pass
+                    return  # Always return in preview mode for GIFs
+
+                # Clean up existing movie and gif_label before reloading
+                if self.movie is not None:
+                    self.movie.stop()
+                    self.movie = None
+                if self.gif_label is not None:
+                    self.gif_label.hide()
+                    self.gif_label.deleteLater()
+                    self.gif_label = None
+
                 # Use QMovie for animated GIFs
                 self.movie = QMovie(path)
                 if self.movie.isValid():
                     # Get original size from first frame
-                    self.movie.jumpToFrame(0)
-                    original_size = self.movie.currentImage().size()
-                    new_width = int(original_size.width() * scale)
-                    new_height = int(original_size.height() * scale)
+                    if self.movie.jumpToFrame(0):
+                        original_size = self.movie.currentImage().size()
+                        if original_size.width() > 0 and original_size.height() > 0:
+                            new_width = max(1, int(original_size.width() * scale))
+                            new_height = max(1, int(original_size.height() * scale))
+                        else:
+                            # Fallback to image_data dimensions
+                            new_width = max(1, int(self.image_data.get('width', 100) * scale))
+                            new_height = max(1, int(self.image_data.get('height', 100) * scale))
+                    else:
+                        # jumpToFrame failed, use image_data dimensions
+                        new_width = max(1, int(self.image_data.get('width', 100) * scale))
+                        new_height = max(1, int(self.image_data.get('height', 100) * scale))
 
                     # Set scaled size
                     self.movie.setScaledSize(QSize(new_width, new_height))
@@ -206,11 +242,20 @@ class OverlayWindow(QWidget):
                     self.movie = None
                     self.pixmap = QPixmap()
             else:
+                # Clean up any existing GIF resources
+                if self.movie is not None:
+                    self.movie.stop()
+                    self.movie = None
+                if self.gif_label is not None:
+                    self.gif_label.hide()
+                    self.gif_label.deleteLater()
+                    self.gif_label = None
+
                 # Use QPixmap for static images
                 pixmap = QPixmap(path)
                 if not pixmap.isNull():
-                    new_width = int(pixmap.width() * scale)
-                    new_height = int(pixmap.height() * scale)
+                    new_width = max(1, int(pixmap.width() * scale))
+                    new_height = max(1, int(pixmap.height() * scale))
                     self.pixmap = pixmap.scaled(
                         new_width, new_height,
                         Qt.KeepAspectRatio,
@@ -295,6 +340,16 @@ class OverlayWindow(QWidget):
         lock_action.triggered.connect(lambda: self.toggle_lock_requested.emit(self.image_id))
         menu.addAction(lock_action)
 
+        # 최상단 이미지 순서 조정 (최상단에 위치한 경우에만)
+        if self.image_data.get('position') == 'top':
+            bring_front_action = QAction("앞으로 가져오기", self)
+            bring_front_action.triggered.connect(lambda: self.bring_to_front_requested.emit(self.image_id))
+            menu.addAction(bring_front_action)
+
+            send_back_action = QAction("뒤로 보내기", self)
+            send_back_action.triggered.connect(lambda: self.send_to_back_requested.emit(self.image_id))
+            menu.addAction(send_back_action)
+
         # 크기 조정 서브메뉴
         scale_menu = menu.addMenu("크기 조정")
         scale_menu.setStyleSheet("""
@@ -343,40 +398,21 @@ class OverlayWindow(QWidget):
         """)
 
         menu.exec_(event.globalPos())
-        # Re-apply topmost after context menu closes
-        if self.is_topmost:
-            QTimer.singleShot(50, self.set_topmost)
-
-    def event(self, event):
-        """Handle events to maintain topmost state"""
-        result = super().event(event)
-        # Re-apply topmost on window state changes that might reset it
-        if self.is_topmost and event.type() in (QEvent.WindowActivate, QEvent.Show, QEvent.WindowStateChange):
-            QTimer.singleShot(50, self.set_topmost)
-        return result
 
     def update_position_mode(self, position):
         """Update whether window stays on top or bottom"""
         self.is_topmost = (position == 'top')
         if position == 'top':
             flags = Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
-            self.topmost_timer.start(500)  # Start timer for topmost
         else:
             flags = Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnBottomHint
-            self.topmost_timer.stop()  # Stop timer for bottom
 
         self.setWindowFlags(flags)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.show()
-        # Apply topmost using Windows API
-        if self.is_topmost:
-            QTimer.singleShot(50, self.set_topmost)
 
     def cleanup(self):
         """Stop movie and clean up resources before deletion"""
-        # Stop topmost timer
-        if hasattr(self, 'topmost_timer'):
-            self.topmost_timer.stop()
         if self.movie is not None:
             self.movie.stop()
             self.movie = None
@@ -449,16 +485,19 @@ class ImageCard(QFrame):
     scale_preview_requested = pyqtSignal(str, int)  # id, scale - for real-time preview
     scale_preview_ended = pyqtSignal(str)  # id - to clear preview state
     image_changed = pyqtSignal(str, str, str, int, int)  # id, path, name, width, height
+    drag_started = pyqtSignal(str)  # Signal when drag starts (image_id)
 
     def __init__(self, image_data, index, parent=None):
         super().__init__(parent)
         self.image_data = image_data
         self.image_id = image_data['id']
+        self.drag_start_pos = None
+        self.is_dragging = False
         self.setup_ui(index)
 
     def setup_ui(self, index):
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 24)
+        layout.setContentsMargins(0, 12, 0, 12)  # Top and bottom equal
         layout.setSpacing(20)  # Figma: gap 20px
 
         # Index number - Figma: 20px Medium, #413D56
@@ -765,6 +804,52 @@ class ImageCard(QFrame):
 
             # Emit signal to update config
             self.image_changed.emit(self.image_id, path, name, width, height)
+
+    def mousePressEvent(self, event):
+        """Start drag tracking"""
+        if event.button() == Qt.LeftButton:
+            self.drag_start_pos = event.globalPos()
+            self.drag_start_y = event.globalPos().y()
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        """Handle drag"""
+        if event.buttons() & Qt.LeftButton and self.drag_start_pos:
+            # Check if moved enough to start drag
+            if not self.is_dragging:
+                if (event.globalPos() - self.drag_start_pos).manhattanLength() > 15:
+                    self.start_drag()
+            if self.is_dragging:
+                # Calculate movement and notify main window
+                delta_y = event.globalPos().y() - self.drag_start_y
+                main_window = self.window()
+                if hasattr(main_window, 'on_card_dragging'):
+                    main_window.on_card_dragging(self.image_id, delta_y)
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        """End drag tracking"""
+        if event.button() == Qt.LeftButton and self.is_dragging:
+            self.end_drag()
+        self.drag_start_pos = None
+        super().mouseReleaseEvent(event)
+
+    def start_drag(self):
+        """Start the drag operation - turn card gray"""
+        self.is_dragging = True
+        self.setStyleSheet("background: #D0D0D5; border-radius: 10px;")
+        self.setCursor(Qt.ClosedHandCursor)
+        self.drag_started.emit(self.image_id)
+
+    def end_drag(self):
+        """End the drag operation - restore style"""
+        self.is_dragging = False
+        self.setStyleSheet("")
+        self.setCursor(Qt.ArrowCursor)
+        # Notify main window to finalize
+        main_window = self.window()
+        if hasattr(main_window, 'on_card_drag_finished'):
+            main_window.on_card_drag_finished(self.image_id)
 
 
 class ScaleDialog(QDialog):
@@ -1217,6 +1302,9 @@ class MainWindow(QMainWindow):
         self.setup_tray()
         self.create_overlays()
 
+        # Apply initial topmost state after all overlays are created
+        QTimer.singleShot(100, self.refresh_topmost_overlays)
+
     def setup_ui(self):
         self.setWindowTitle("Kiwimage")
         self.setFixedSize(550, 866)  # Figma: 550x866
@@ -1338,7 +1426,15 @@ class MainWindow(QMainWindow):
         self.image_list_layout.addStretch()
 
         self.image_list.setStyleSheet("background: white;")
+
+        # Drag state tracking
+        self.dragging_card = None
+        self.dragging_image_id = None
+        self.dragging_original_index = None
+        self.dragging_current_index = None
+
         scroll.setWidget(self.image_list)
+        self.scroll = scroll  # Keep reference for drop position calculation
         main_layout.addWidget(scroll)
 
         self.refresh_image_list()
@@ -1412,7 +1508,85 @@ class MainWindow(QMainWindow):
             card.scale_preview_requested.connect(self.preview_scale)
             card.scale_preview_ended.connect(self.clear_preview_state)
             card.image_changed.connect(self.change_image)
+            card.drag_started.connect(self.on_card_drag_started)
             self.image_list_layout.insertWidget(self.image_list_layout.count() - 1, card)
+
+    def on_card_drag_started(self, image_id):
+        """Handle when a card starts being dragged"""
+        self.dragging_image_id = image_id
+        # Find the card and its original index
+        for i in range(self.image_list_layout.count() - 1):
+            widget = self.image_list_layout.itemAt(i).widget()
+            if isinstance(widget, ImageCard) and widget.image_id == image_id:
+                self.dragging_card = widget
+                self.dragging_original_index = i
+                self.dragging_current_index = i
+                break
+
+    def on_card_dragging(self, image_id, delta_y):
+        """Handle card being dragged - swap positions as needed"""
+        if not self.dragging_card or self.dragging_image_id != image_id:
+            return
+
+        card_count = self.image_list_layout.count() - 1
+        current_idx = self.dragging_current_index
+
+        # Get card height for threshold calculation
+        card_height = self.dragging_card.height() + 24  # Include margin
+
+        # Calculate how many positions to move based on delta
+        positions_to_move = int(delta_y / (card_height * 0.6))
+
+        target_idx = self.dragging_original_index + positions_to_move
+        target_idx = max(0, min(target_idx, card_count - 1))
+
+        if target_idx != current_idx:
+            # Remove card from current position
+            self.image_list_layout.removeWidget(self.dragging_card)
+            # Insert at new position
+            self.image_list_layout.insertWidget(target_idx, self.dragging_card)
+            self.dragging_current_index = target_idx
+
+    def on_card_drag_finished(self, image_id):
+        """Handle when a card finishes being dragged"""
+        if not self.dragging_image_id or self.dragging_image_id != image_id:
+            return
+
+        original_idx = self.dragging_original_index
+        final_idx = self.dragging_current_index
+
+        if original_idx != final_idx:
+            # Update config to match new order
+            images = self.config.get('images', [])
+            item = images.pop(original_idx)
+            images.insert(final_idx, item)
+            save_config(self.config)
+            # Refresh to update index numbers
+            self.refresh_image_list()
+
+        self.dragging_card = None
+        self.dragging_image_id = None
+        self.dragging_original_index = None
+        self.dragging_current_index = None
+
+    def refresh_topmost_overlays(self):
+        """Refresh all topmost overlays in z_order (lowest first, highest on top)"""
+        # Get topmost images with their z_order
+        topmost_images = []
+        for img_data in self.config.get('images', []):
+            if img_data.get('position') == 'top' and img_data.get('enabled', True):
+                topmost_images.append({
+                    'id': img_data['id'],
+                    'z_order': img_data.get('z_order', 0)
+                })
+
+        # Sort by z_order (lowest first, so highest z_order ends up on top)
+        topmost_images.sort(key=lambda x: x['z_order'])
+
+        # Apply topmost to all in order (later ones will be on top)
+        for img in topmost_images:
+            if img['id'] in self.overlays:
+                self.overlays[img['id']].set_topmost()
 
     def create_overlays(self):
         """Create overlay windows for all enabled images"""
@@ -1429,6 +1603,8 @@ class MainWindow(QMainWindow):
         overlay.show_main_requested.connect(self.show_main_window)
         overlay.scale_change_requested.connect(self.change_scale)
         overlay.open_scale_dialog_requested.connect(self.on_open_scale_dialog)
+        overlay.bring_to_front_requested.connect(self.bring_overlay_to_front)
+        overlay.send_to_back_requested.connect(self.send_overlay_to_back)
         overlay.show()
         self.overlays[img_data['id']] = overlay
 
@@ -1469,6 +1645,40 @@ class MainWindow(QMainWindow):
                 # Update overlay
                 if image_id in self.overlays:
                     self.overlays[image_id].image_data['locked'] = not is_locked
+                break
+
+    def bring_overlay_to_front(self, image_id):
+        """Bring overlay to front (highest z-order among topmost images)"""
+        images = self.config.get('images', [])
+        # Find max z_order among topmost images
+        max_z = 0
+        for img in images:
+            if img.get('position') == 'top':
+                max_z = max(max_z, img.get('z_order', 0))
+
+        # Set this image's z_order to max + 1
+        for img in images:
+            if img['id'] == image_id:
+                img['z_order'] = max_z + 1
+                save_config(self.config)
+                QTimer.singleShot(50, self.refresh_topmost_overlays)
+                break
+
+    def send_overlay_to_back(self, image_id):
+        """Send overlay to back (lowest z-order among topmost images)"""
+        images = self.config.get('images', [])
+        # Find min z_order among topmost images
+        min_z = 0
+        for img in images:
+            if img.get('position') == 'top':
+                min_z = min(min_z, img.get('z_order', 0))
+
+        # Set this image's z_order to min - 1
+        for img in images:
+            if img['id'] == image_id:
+                img['z_order'] = min_z - 1
+                save_config(self.config)
+                QTimer.singleShot(50, self.refresh_topmost_overlays)
                 break
 
     def show_main_window(self):
@@ -1572,6 +1782,8 @@ class MainWindow(QMainWindow):
 
                 if image_id in self.overlays:
                     self.overlays[image_id].update_position_mode(position)
+                    # Refresh z-order after position change
+                    QTimer.singleShot(100, self.refresh_topmost_overlays)
                 break
 
     def preview_scale(self, image_id, scale):
@@ -1583,9 +1795,11 @@ class MainWindow(QMainWindow):
 
                     # Store original state on first preview call
                     if not hasattr(overlay, '_preview_origin'):
+                        # Use overlay's actual position (handles None values)
+                        pos = overlay.pos()
                         overlay._preview_origin = {
-                            'x': img.get('x', 0),
-                            'y': img.get('y', 0),
+                            'x': pos.x(),
+                            'y': pos.y(),
                             'scale': img.get('scale', 100)
                         }
 
@@ -1613,8 +1827,8 @@ class MainWindow(QMainWindow):
                     overlay.image_data['x'] = new_x
                     overlay.image_data['y'] = new_y
 
-                    # Reload and reposition
-                    overlay.load_image()
+                    # Reload and reposition (use preview_mode for GIF stability)
+                    overlay.load_image(preview_mode=True)
                     overlay.move(new_x, new_y)
                     overlay.update()
                 break
@@ -1629,7 +1843,9 @@ class MainWindow(QMainWindow):
     def change_scale(self, image_id, scale):
         for img in self.config.get('images', []):
             if img['id'] == image_id:
-                # Get current overlay position (after preview) and save it
+                old_scale = img.get('scale', 100)
+
+                # Get current overlay position
                 if image_id in self.overlays:
                     overlay = self.overlays[image_id]
                     img['x'] = overlay.pos().x()
@@ -1638,15 +1854,28 @@ class MainWindow(QMainWindow):
                 img['scale'] = scale
                 save_config(self.config)
 
-                # Recreate overlay with new scale (delayed to avoid crash during context menu)
                 if image_id in self.overlays:
-                    overlay = self.overlays.pop(image_id)
-                    overlay.cleanup()
-                    overlay.hide()
-                    overlay.deleteLater()
-                    if img.get('enabled', True):
-                        # Delay creation to let Qt finish processing context menu events
-                        QTimer.singleShot(0, lambda img_data=img: self.create_overlay(img_data))
+                    overlay = self.overlays[image_id]
+                    is_gif = img.get('path', '').lower().endswith('.gif')
+
+                    if is_gif and overlay.movie is not None:
+                        # GIF: Check if preview already applied this scale
+                        if overlay.image_data.get('scale') == scale:
+                            # Preview already applied, just sync
+                            overlay.image_data['x'] = img['x']
+                            overlay.image_data['y'] = img['y']
+                        else:
+                            # Scale changed from context menu, apply directly
+                            overlay.image_data['scale'] = scale
+                            overlay.load_image(preview_mode=True)
+                    else:
+                        # Static image: recreate overlay
+                        overlay = self.overlays.pop(image_id)
+                        overlay.cleanup()
+                        overlay.hide()
+                        overlay.deleteLater()
+                        if img.get('enabled', True):
+                            QTimer.singleShot(0, lambda img_data=img: self.create_overlay(img_data))
                 break
 
     def change_image(self, image_id, path, name, width, height):
