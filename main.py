@@ -10,7 +10,7 @@ from PyQt5.QtWidgets import (
     QSystemTrayIcon, QMenu, QAction, QDialog, QSpinBox, QMessageBox,
     QGraphicsDropShadowEffect, QSizePolicy
 )
-from PyQt5.QtCore import Qt, QPoint, QSize, QSettings, pyqtSignal, QRectF, QSharedMemory
+from PyQt5.QtCore import Qt, QPoint, QSize, QSettings, pyqtSignal, QRectF, QSharedMemory, QEvent
 from PyQt5.QtGui import QPixmap, QIcon, QImage, QPainter, QColor, QFont, QFontDatabase, QPen, QBrush, QPainterPath, QMovie
 from PyQt5.QtSvg import QSvgRenderer, QSvgWidget
 
@@ -104,12 +104,11 @@ class OverlayWindow(QWidget):
         self.pixmap = QPixmap()
 
         # Window flags for transparent overlay
-        flags = Qt.FramelessWindowHint | Qt.Tool
         position = image_data.get('position', 'bottom')
         if position == 'top':
-            flags |= Qt.WindowStaysOnTopHint
-        elif position == 'bottom':
-            flags |= Qt.WindowStaysOnBottomHint
+            flags = Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
+        else:
+            flags = Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnBottomHint
         self.setWindowFlags(flags)
         self.setAttribute(Qt.WA_TranslucentBackground)
 
@@ -314,11 +313,10 @@ class OverlayWindow(QWidget):
 
     def update_position_mode(self, position):
         """Update whether window stays on top or bottom"""
-        flags = Qt.FramelessWindowHint | Qt.Tool
         if position == 'top':
-            flags |= Qt.WindowStaysOnTopHint
-        elif position == 'bottom':
-            flags |= Qt.WindowStaysOnBottomHint
+            flags = Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
+        else:
+            flags = Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnBottomHint
 
         self.setWindowFlags(flags)
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -575,8 +573,8 @@ class ImageCard(QFrame):
         pos_btns = QHBoxLayout()
         pos_btns.setSpacing(6)
 
-        self.bottom_btn = QPushButton("배경화면에 고정")
-        self.top_btn = QPushButton("최상단에 고정")
+        self.bottom_btn = QPushButton("배경화면에 위치")
+        self.top_btn = QPushButton("최상단에 위치")
 
         current_pos = self.image_data.get('position', 'bottom')
         for btn, pos in [(self.bottom_btn, 'bottom'), (self.top_btn, 'top')]:
@@ -611,12 +609,12 @@ class ImageCard(QFrame):
         trash_icon_path = get_icon_path('trash-icon')
         trash_icon_red_path = get_icon_path('trash-icon-red')
         if os.path.exists(trash_icon_path):
-            icon = QIcon()
-            icon.addPixmap(QPixmap(trash_icon_path), QIcon.Normal, QIcon.Off)
-            if os.path.exists(trash_icon_red_path):
-                icon.addPixmap(QPixmap(trash_icon_red_path), QIcon.Active, QIcon.Off)
-            delete_btn.setIcon(icon)
+            delete_btn.setIcon(QIcon(trash_icon_path))
             delete_btn.setIconSize(QSize(13, 13))
+            # Store paths for hover effect
+            delete_btn.icon_normal = trash_icon_path
+            delete_btn.icon_hover = trash_icon_red_path if os.path.exists(trash_icon_red_path) else trash_icon_path
+            delete_btn.installEventFilter(self)
         delete_btn.setFont(get_font(12, QFont.Bold))
         delete_btn.setStyleSheet("""
             QPushButton {
@@ -635,6 +633,15 @@ class ImageCard(QFrame):
         details.addWidget(delete_btn)
 
         layout.addWidget(details_widget, 1, Qt.AlignTop)
+
+    def eventFilter(self, obj, event):
+        # Handle hover effect for delete button icon
+        if hasattr(obj, 'icon_normal') and hasattr(obj, 'icon_hover'):
+            if event.type() == QEvent.Enter:
+                obj.setIcon(QIcon(obj.icon_hover))
+            elif event.type() == QEvent.Leave:
+                obj.setIcon(QIcon(obj.icon_normal))
+        return super().eventFilter(obj, event)
 
     def on_toggle(self, enabled):
         print(f"[DEBUG] ImageCard.on_toggle called: image_id={self.image_id}, enabled={enabled}")
@@ -1112,7 +1119,7 @@ class HelpDialog(QDialog):
         desc_layout = QVBoxLayout(desc_frame)
         desc_layout.setContentsMargins(24, 20, 24, 20)
 
-        desc = QLabel("이미지를 배경화면 위에 스티커처럼 표시할 수 있는 어플리케이션입니다.\n이미지 위치를 바탕화면에 고정하거나, 최상단에 고정할 수 있습니다.")
+        desc = QLabel("이미지를 배경화면 위에 스티커처럼 표시할 수 있는 어플리케이션입니다.\n이미지를 바탕화면에 위치하거나, 최상단에 위치할 수 있습니다.")
         desc.setFont(get_font(11, QFont.Medium))
         desc.setStyleSheet("color: #6F6C78; border: none; background: transparent;")
         desc.setAlignment(Qt.AlignCenter)
