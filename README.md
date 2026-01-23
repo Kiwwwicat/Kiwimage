@@ -8,12 +8,13 @@
 - 이미지 위치를 바탕화면에 고정 또는 최상단 고정
 - 이미지 크기 조절 (10% ~ 200%)
 - 여러 이미지 동시 관리
-- 시스템 트레이 지원
+- 시스템 트레이 지원 (창을 닫아도 트레이에서 계속 실행)
 
 ## 설치 및 실행
 
 ### 실행 파일 사용
-`dist/Kiwimage.exe` 파일을 실행하세요.
+
+`Kiwimage.exe`를 실행하면 됩니다. 시스템 트레이에 아이콘이 추가되며, 창을 닫아도 트레이에서 계속 실행됩니다.
 
 ### 소스에서 빌드
 ```bash
@@ -30,15 +31,16 @@ pyinstaller Kiwimage.spec
 
 ```
 Kiwimage/
-├── main.py           # 메인 소스 코드
-├── Kiwimage.spec     # PyInstaller 빌드 설정
-├── requirements.txt  # Python 의존성
+├── main.py              # 메인 소스 코드
+├── Kiwimage.spec        # 빌드 설정
+├── requirements.txt     # Python 의존성
 ├── assets/
-│   ├── fonts/        # Pretendard 폰트
-│   ├── icons/        # UI 아이콘 (SVG)
-│   └── screenshots/  # 스크린샷
-├── icons/            # 앱 아이콘
-└── dist/             # 빌드된 실행 파일
+│   ├── fonts/           # Pretendard 폰트
+│   ├── icons/           # UI 아이콘 (SVG)
+│   └── screenshots/     # 스크린샷
+├── icons/               # 앱 아이콘
+└── dist/                # 빌드된 실행 파일
+    └── Kiwimage.exe
 ```
 
 ## 크레딧

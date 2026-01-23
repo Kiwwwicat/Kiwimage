@@ -31,31 +31,37 @@ APP_ICON_PATH = os.path.join(APP_ICON_DIR, 'Kiwimage_main_icon.png')
 CONFIG_DIR = os.path.join(os.path.expanduser('~'), '.kiwimage')
 CONFIG_FILE = os.path.join(CONFIG_DIR, 'config.json')
 
-# Global font family name
+# Global font family names
 FONT_FAMILY = "Pretendard"
+FONT_FAMILY_MEDIUM = "Pretendard"
 
 def load_fonts():
-    """Load Pretendard fonts"""
+    """Load Pretendard fonts (Medium and Bold)"""
+    global FONT_FAMILY, FONT_FAMILY_MEDIUM
+
     font_files = [
-        os.path.join(FONTS_DIR, 'Pretendard-Medium.otf'),
-        os.path.join(FONTS_DIR, 'Pretendard-Bold.otf'),
+        ('Pretendard-Bold.otf', 'bold'),
+        ('Pretendard-Medium.otf', 'medium'),
     ]
 
-    # Also check in parent Kiwimage directory
-    alt_font_dir = os.path.join(os.path.dirname(BASE_DIR), 'Kiwimage')
-    alt_fonts = [
-        os.path.join(alt_font_dir, 'Pretendard-Medium.otf'),
-        os.path.join(alt_font_dir, 'Pretendard-Bold.otf'),
-    ]
-
-    for font_path in font_files + alt_fonts:
+    for filename, weight_type in font_files:
+        font_path = os.path.join(FONTS_DIR, filename)
         if os.path.exists(font_path):
             font_id = QFontDatabase.addApplicationFont(font_path)
             if font_id >= 0:
                 families = QFontDatabase.applicationFontFamilies(font_id)
                 if families:
-                    global FONT_FAMILY
-                    FONT_FAMILY = families[0]
+                    if weight_type == 'bold':
+                        FONT_FAMILY = families[0]
+                    else:
+                        FONT_FAMILY_MEDIUM = families[0]
+
+def get_font(size, weight=QFont.Medium):
+    """Get appropriate font based on weight"""
+    if weight >= QFont.Bold:
+        return QFont(FONT_FAMILY, size, weight)
+    else:
+        return QFont(FONT_FAMILY_MEDIUM, size, weight)
 
 def get_icon_path(name):
     """Get icon path"""
@@ -82,6 +88,10 @@ class OverlayWindow(QWidget):
     """Transparent overlay window for displaying image"""
     position_changed = pyqtSignal(str, int, int)
     disable_requested = pyqtSignal(str)  # Signal to disable this overlay
+    toggle_lock_requested = pyqtSignal(str)  # Signal to toggle lock (drag enable/disable)
+    show_main_requested = pyqtSignal()  # Signal to show main window
+    scale_change_requested = pyqtSignal(str, int)  # Signal to change scale (id, scale)
+    open_scale_dialog_requested = pyqtSignal(str)  # Signal to open scale dialog (id)
 
     def __init__(self, image_data, parent=None):
         super().__init__(parent)
@@ -124,6 +134,15 @@ class OverlayWindow(QWidget):
         path = self.image_data.get('path', '')
         scale = self.image_data.get('scale', 100) / 100.0
 
+        # Clean up existing movie and gif_label before reloading
+        if self.movie is not None:
+            self.movie.stop()
+            self.movie = None
+        if self.gif_label is not None:
+            self.gif_label.hide()
+            self.gif_label.deleteLater()
+            self.gif_label = None
+
         if os.path.exists(path):
             # Check if it's a GIF
             is_gif = path.lower().endswith('.gif')
@@ -147,6 +166,7 @@ class OverlayWindow(QWidget):
                     self.gif_label.setFixedSize(new_width, new_height)
                     self.gif_label.setAttribute(Qt.WA_TranslucentBackground)
                     self.gif_label.setStyleSheet("background: transparent;")
+                    self.gif_label.show()
 
                     self.setFixedSize(new_width, new_height)
                     self.movie.start()
@@ -178,6 +198,10 @@ class OverlayWindow(QWidget):
     def mousePressEvent(self, event):
         """Start dragging"""
         if event.button() == Qt.LeftButton:
+            # locked 상태면 드래그 안 함
+            if self.image_data.get('locked', False):
+                event.accept()
+                return
             self.dragging = True
             self.drag_start = event.globalPos() - self.pos()
             self.setCursor(Qt.ClosedHandCursor)
@@ -201,7 +225,10 @@ class OverlayWindow(QWidget):
 
     def enterEvent(self, event):
         """Mouse enters window"""
-        self.setCursor(Qt.OpenHandCursor)
+        if self.image_data.get('locked', False):
+            self.setCursor(Qt.ArrowCursor)
+        else:
+            self.setCursor(Qt.OpenHandCursor)
 
     def leaveEvent(self, event):
         """Mouse leaves window"""
@@ -209,13 +236,12 @@ class OverlayWindow(QWidget):
 
     def contextMenuEvent(self, event):
         """Show context menu on right-click"""
-        from PyQt5.QtWidgets import QMenu, QAction
+        from PyQt5.QtWidgets import QMenu, QAction, QWidgetAction, QLabel
         menu = QMenu(self)
         menu.setStyleSheet("""
             QMenu {
                 background: white;
                 border: 1px solid #D0D0D5;
-                border-radius: 8px;
                 padding: 4px;
             }
             QMenu::item {
@@ -227,9 +253,63 @@ class OverlayWindow(QWidget):
                 color: #413D56;
             }
         """)
+
+        # 위치 잠금 토글
+        is_locked = self.image_data.get('locked', False)
+        if is_locked:
+            lock_action = QAction("고정 해제", self)
+        else:
+            lock_action = QAction("이 위치에 고정", self)
+        lock_action.triggered.connect(lambda: self.toggle_lock_requested.emit(self.image_id))
+        menu.addAction(lock_action)
+
+        # 크기 조정 서브메뉴
+        scale_menu = menu.addMenu("크기 조정")
+        scale_menu.setStyleSheet("""
+            QMenu {
+                background: white;
+                border: 1px solid #D0D0D5;
+                padding: 4px;
+            }
+            QMenu::item {
+                padding: 8px 16px;
+                color: #6F6C78;
+            }
+            QMenu::item:selected {
+                background: #F0F1F5;
+                color: #413D56;
+            }
+        """)
+        current_scale = self.image_data.get('scale', 100)
+        for scale in [10, 25, 50, 75, 100, 200]:
+            scale_action = QAction(f"{scale}%", self)
+            if scale == current_scale:
+                scale_action.setText(f"{scale}% ✓")
+            scale_action.triggered.connect(lambda checked, s=scale: self.scale_change_requested.emit(self.image_id, s))
+            scale_menu.addAction(scale_action)
+
+        scale_menu.addSeparator()
+        open_dialog_action = QAction("크기 조정 창 열기", self)
+        open_dialog_action.triggered.connect(lambda: self.open_scale_dialog_requested.emit(self.image_id))
+        scale_menu.addAction(open_dialog_action)
+
+        # 메인 창 열기
+        show_main_action = QAction("메인 창 열기", self)
+        show_main_action.triggered.connect(self.show_main_requested.emit)
+        menu.addAction(show_main_action)
+
+        # 이미지 비활성화 (빨간 글씨)
         disable_action = QAction("이미지 비활성화", self)
         disable_action.triggered.connect(lambda: self.disable_requested.emit(self.image_id))
         menu.addAction(disable_action)
+
+        # 비활성화 메뉴 아이템에 빨간색 스타일 적용
+        menu.setStyleSheet(menu.styleSheet() + """
+            QMenu::item:last {
+                color: #D56074;
+            }
+        """)
+
         menu.exec_(event.globalPos())
 
     def update_position_mode(self, position):
@@ -315,6 +395,8 @@ class ImageCard(QFrame):
     toggle_requested = pyqtSignal(str, bool)
     position_changed = pyqtSignal(str, str)
     scale_changed = pyqtSignal(str, int)
+    scale_preview_requested = pyqtSignal(str, int)  # id, scale - for real-time preview
+    scale_preview_ended = pyqtSignal(str)  # id - to clear preview state
     image_changed = pyqtSignal(str, str, str, int, int)  # id, path, name, width, height
 
     def __init__(self, image_data, index, parent=None):
@@ -330,7 +412,7 @@ class ImageCard(QFrame):
 
         # Index number - Figma: 20px Medium, #413D56
         index_label = QLabel(str(index))
-        index_label.setFont(QFont(FONT_FAMILY, 20, QFont.Medium))
+        index_label.setFont(get_font(20, QFont.Medium))
         index_label.setStyleSheet("color: #413D56; min-width: 16px; max-width: 16px;")
         index_label.setAlignment(Qt.AlignTop)
         layout.addWidget(index_label)
@@ -386,38 +468,52 @@ class ImageCard(QFrame):
         thumb_btns.addWidget(img_btn)
 
         # Scale button with zoom icon (Figma: 63x24, border #A19FA9)
-        scale_btn = QPushButton(f" {self.image_data.get('scale', 100)}%")
+        scale_btn = QPushButton()
         scale_btn.setFixedSize(63, 24)
-        zoom_icon_path = get_icon_path('zoom-icon')
-        if os.path.exists(zoom_icon_path):
-            scale_btn.setIcon(QIcon(zoom_icon_path))
-            scale_btn.setIconSize(QSize(12, 12))
-        scale_btn.setFont(QFont(FONT_FAMILY, 10, QFont.Medium))
         scale_btn.setStyleSheet("""
             QPushButton {
                 background: transparent;
                 border: 1px solid #A19FA9;
                 border-radius: 8px;
-                color: #6F6C78;
-                text-align: left;
-                padding-left: 4px;
             }
             QPushButton:hover {
                 background: #F8F8FA;
             }
         """)
+        scale_btn.setCursor(Qt.PointingHandCursor)
+
+        # Create inner layout for icon + text centering
+        scale_inner = QHBoxLayout(scale_btn)
+        scale_inner.setContentsMargins(0, 0, 0, 0)
+        scale_inner.setSpacing(1)
+        scale_inner.setAlignment(Qt.AlignCenter)
+
+        zoom_icon_path = get_icon_path('zoom-icon')
+        if os.path.exists(zoom_icon_path):
+            zoom_icon = QLabel()
+            zoom_icon.setPixmap(QIcon(zoom_icon_path).pixmap(12, 12))
+            zoom_icon.setFixedSize(12, 12)
+            zoom_icon.setStyleSheet("border: none;")
+            scale_inner.addWidget(zoom_icon)
+
+        scale_label = QLabel(f"{self.image_data.get('scale', 100)}%")
+        scale_label.setFont(get_font(10, QFont.Medium))
+        scale_label.setStyleSheet("color: #6F6C78; border: none;")
+        scale_inner.addWidget(scale_label)
+        self.scale_label = scale_label
+
         scale_btn.clicked.connect(self.on_scale_click)
         thumb_btns.addWidget(scale_btn)
         self.scale_btn = scale_btn
 
         thumb_layout.addLayout(thumb_btns)
-        layout.addWidget(thumb_frame)
+        layout.addWidget(thumb_frame, 0, Qt.AlignTop)
 
         # Details section - fixed height to match thumbnail (150px)
         details_widget = QWidget()
         details_widget.setFixedHeight(150)
         details = QVBoxLayout(details_widget)
-        details.setContentsMargins(0, 0, 0, 0)
+        details.setContentsMargins(0, 0, 0, 1)
         details.setSpacing(0)
 
         # Top section: name, size, toggle (aligned to top)
@@ -427,7 +523,7 @@ class ImageCard(QFrame):
         # First row: name and toggle
         top_row = QHBoxLayout()
         self.name_label = QLabel()
-        self.name_label.setFont(QFont(FONT_FAMILY, 16, QFont.Medium))
+        self.name_label.setFont(get_font(16, QFont.Medium))
         self.name_label.setStyleSheet("color: #413D56;")
         self.name_label.setFixedWidth(180)
         # Elide long text with ellipsis
@@ -445,7 +541,7 @@ class ImageCard(QFrame):
         toggle_layout.setSpacing(8)
 
         self.toggle_label = QLabel("ON" if self.image_data.get('enabled', True) else "OFF")
-        self.toggle_label.setFont(QFont(FONT_FAMILY, 13, QFont.Bold))
+        self.toggle_label.setFont(get_font(13, QFont.Bold))
         self.toggle_label.setStyleSheet(f"color: {'#6F6C78' if self.image_data.get('enabled', True) else '#A19FA9'};")
         toggle_layout.addWidget(self.toggle_label)
 
@@ -458,7 +554,7 @@ class ImageCard(QFrame):
 
         # Size label
         self.size_label = QLabel(f"{self.image_data.get('width', '?')} × {self.image_data.get('height', '?')}px")
-        self.size_label.setFont(QFont(FONT_FAMILY, 12, QFont.Medium))
+        self.size_label.setFont(get_font(12, QFont.Medium))
         self.size_label.setStyleSheet("color: #A19FA9;")
         top_section.addWidget(self.size_label)
 
@@ -472,7 +568,7 @@ class ImageCard(QFrame):
         pos_row.setSpacing(16)
 
         pos_label = QLabel("위치:")
-        pos_label.setFont(QFont(FONT_FAMILY, 12, QFont.Bold))
+        pos_label.setFont(get_font(11, QFont.Bold))
         pos_label.setStyleSheet("color: #6F6C78;")
         pos_row.addWidget(pos_label)
 
@@ -485,7 +581,7 @@ class ImageCard(QFrame):
         current_pos = self.image_data.get('position', 'bottom')
         for btn, pos in [(self.bottom_btn, 'bottom'), (self.top_btn, 'top')]:
             btn.setFixedHeight(24)
-            btn.setFont(QFont(FONT_FAMILY, 10, QFont.Bold))
+            btn.setFont(get_font(10, QFont.Bold))
             is_active = current_pos == pos
             btn.setStyleSheet(f"""
                 QPushButton {{
@@ -513,16 +609,22 @@ class ImageCard(QFrame):
         delete_btn = QPushButton("  이미지 삭제")
         delete_btn.setFixedHeight(28)
         trash_icon_path = get_icon_path('trash-icon')
+        trash_icon_red_path = get_icon_path('trash-icon-red')
         if os.path.exists(trash_icon_path):
-            delete_btn.setIcon(QIcon(trash_icon_path))
+            icon = QIcon()
+            icon.addPixmap(QPixmap(trash_icon_path), QIcon.Normal, QIcon.Off)
+            if os.path.exists(trash_icon_red_path):
+                icon.addPixmap(QPixmap(trash_icon_red_path), QIcon.Active, QIcon.Off)
+            delete_btn.setIcon(icon)
             delete_btn.setIconSize(QSize(13, 13))
-        delete_btn.setFont(QFont(FONT_FAMILY, 12, QFont.DemiBold))
+        delete_btn.setFont(get_font(12, QFont.Bold))
         delete_btn.setStyleSheet("""
             QPushButton {
                 background: transparent;
                 border: 1px solid #A19FA9;
                 border-radius: 8px;
                 color: #A19FA9;
+                padding-bottom: 1px;
             }
             QPushButton:hover {
                 border-color: #D56074;
@@ -532,7 +634,7 @@ class ImageCard(QFrame):
         delete_btn.clicked.connect(lambda: self.delete_requested.emit(self.image_id))
         details.addWidget(delete_btn)
 
-        layout.addWidget(details_widget, 1)
+        layout.addWidget(details_widget, 1, Qt.AlignTop)
 
     def on_toggle(self, enabled):
         print(f"[DEBUG] ImageCard.on_toggle called: image_id={self.image_id}, enabled={enabled}")
@@ -560,9 +662,15 @@ class ImageCard(QFrame):
 
     def on_scale_click(self):
         dialog = ScaleDialog(self.image_data.get('scale', 100), self)
-        if dialog.exec_() == QDialog.Accepted:
+        # Connect preview signal for real-time updates
+        dialog.scale_preview.connect(lambda s: self.scale_preview_requested.emit(self.image_id, s))
+        result = dialog.exec_()
+        # Clear preview state after dialog closes
+        self.scale_preview_ended.emit(self.image_id)
+        if result == QDialog.Accepted:
             scale = dialog.get_scale()
-            self.scale_btn.setText(f" {scale}%")
+            self.scale_label.setText(f"{scale}%")
+            self.image_data['scale'] = scale
             self.scale_changed.emit(self.image_id, scale)
 
     def on_image_change(self):
@@ -598,80 +706,106 @@ class ImageCard(QFrame):
 
 
 class ScaleDialog(QDialog):
-    """Dialog for setting image scale"""
+    """Dialog for setting image scale with slider and quick access buttons"""
+    scale_preview = pyqtSignal(int)  # Signal for real-time preview
+
     def __init__(self, current_scale, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("배율 설정")
-        self.setFixedSize(320, 220)
+        self.setWindowTitle("크기 조정")
+        self.setFixedSize(280, 240)
         self.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
+        self.original_scale = current_scale
+        self.current_scale = current_scale
 
-        # Main container with rounded corners
+        # Main container with rounded corners and border
         container = QWidget(self)
-        container.setStyleSheet("background: white; border-radius: 20px; border: 1px solid #827F8D;")
-        container.setGeometry(0, 0, 320, 220)
-
-        layout = QVBoxLayout(container)
-        layout.setContentsMargins(24, 24, 24, 24)
-        layout.setSpacing(16)
-
-        # Title
-        title = QLabel("배율 설정")
-        title.setFont(QFont(FONT_FAMILY, 16, QFont.Bold))
-        title.setStyleSheet("color: #413D56;")
-        title.setAlignment(Qt.AlignCenter)
-        layout.addWidget(title)
-
-        # Spin box
-        spin_layout = QHBoxLayout()
-        spin_layout.addStretch()
-        self.spin = QSpinBox()
-        self.spin.setRange(10, 1000)
-        self.spin.setValue(current_scale)
-        self.spin.setSuffix("%")
-        self.spin.setFixedWidth(120)
-        self.spin.setFont(QFont(FONT_FAMILY, 14))
-        self.spin.setStyleSheet("""
-            QSpinBox {
-                padding: 8px 12px;
-                border: 1px solid #D0D0D5;
-                border-radius: 8px;
+        container.setObjectName("scaleContainer")
+        container.setStyleSheet("""
+            QWidget#scaleContainer {
                 background: white;
+                border-radius: 20px;
+                border: 1px solid #827F8D;
+            }
+            QLabel {
+                border: none;
+                background: transparent;
             }
         """)
-        spin_layout.addWidget(self.spin)
-        spin_layout.addStretch()
-        layout.addLayout(spin_layout)
+        container.setGeometry(0, 0, 280, 240)
 
-        # Preset buttons
-        presets = QHBoxLayout()
-        presets.setSpacing(6)
-        for scale in [50, 100, 150, 200, 300, 500]:
-            btn = QPushButton(f"{scale}%")
-            btn.setFixedHeight(32)
-            btn.setFont(QFont(FONT_FAMILY, 11, QFont.Bold))
-            btn.setStyleSheet("""
-                QPushButton {
-                    background: white;
-                    border: 1px solid #D0D0D5;
-                    border-radius: 8px;
-                    color: #6F6C78;
-                    padding: 0 8px;
-                }
-                QPushButton:hover {
-                    background: #F0F1F5;
-                }
-            """)
-            btn.clicked.connect(lambda checked, s=scale: self.spin.setValue(s))
-            presets.addWidget(btn)
-        layout.addLayout(presets)
+        layout = QVBoxLayout(container)
+        layout.setContentsMargins(24, 20, 24, 20)
+        layout.setSpacing(12)
 
-        layout.addSpacing(8)
+        # Title and percentage display
+        title_layout = QHBoxLayout()
+        title = QLabel("크기 조정")
+        title.setFont(get_font(16, QFont.Bold))
+        title.setStyleSheet("color: #413D56; border: none;")
+        title_layout.addWidget(title)
+        title_layout.addStretch()
+        self.percent_label = QLabel(f"{current_scale}%")
+        self.percent_label.setFont(get_font(16, QFont.Bold))
+        self.percent_label.setStyleSheet("color: #6F6C78; border: none;")
+        title_layout.addWidget(self.percent_label)
+        layout.addLayout(title_layout)
+
+        # Slider
+        self.slider = QSlider(Qt.Horizontal)
+        self.slider.setRange(10, 200)
+        self.slider.setValue(current_scale)
+        self.slider.setStyleSheet("""
+            QSlider::groove:horizontal {
+                border: none;
+                height: 6px;
+                background: #E0E0E5;
+                border-radius: 3px;
+            }
+            QSlider::handle:horizontal {
+                background: #6F6C78;
+                width: 18px;
+                height: 18px;
+                margin: -6px 0;
+                border-radius: 9px;
+            }
+            QSlider::sub-page:horizontal {
+                background: #6F6C78;
+                border-radius: 3px;
+            }
+        """)
+        self.slider.valueChanged.connect(self.on_slider_change)
+        layout.addWidget(self.slider)
+
+        # Quick access buttons (3 per row)
+        presets_container = QVBoxLayout()
+        presets_container.setSpacing(6)
+        self.preset_buttons = []
+        scales = [10, 25, 50, 75, 100, 200]
+        for row in range(2):
+            row_layout = QHBoxLayout()
+            row_layout.setSpacing(6)
+            for col in range(3):
+                idx = row * 3 + col
+                scale = scales[idx]
+                btn = QPushButton(f"{scale}%")
+                btn.setFixedSize(70, 28)
+                btn.setFont(get_font(10, QFont.Medium))
+                btn.setCursor(Qt.PointingHandCursor)
+                btn.clicked.connect(lambda checked, s=scale: self.set_scale(s))
+                self.preset_buttons.append((btn, scale))
+                row_layout.addWidget(btn)
+            presets_container.addLayout(row_layout)
+        layout.addLayout(presets_container)
+        self.update_button_styles()
+
+        layout.addSpacing(4)
 
         # OK button
         ok_btn = QPushButton("확인")
-        ok_btn.setFixedHeight(40)
-        ok_btn.setFont(QFont(FONT_FAMILY, 13, QFont.Bold))
+        ok_btn.setFixedHeight(36)
+        ok_btn.setFont(get_font(13, QFont.Bold))
+        ok_btn.setCursor(Qt.PointingHandCursor)
         ok_btn.setStyleSheet("""
             QPushButton {
                 background: #6F6C78;
@@ -686,8 +820,49 @@ class ScaleDialog(QDialog):
         ok_btn.clicked.connect(self.accept)
         layout.addWidget(ok_btn)
 
+    def update_button_styles(self):
+        """Update preset button styles based on current scale"""
+        for btn, scale in self.preset_buttons:
+            if scale == self.current_scale:
+                btn.setStyleSheet("""
+                    QPushButton {
+                        background: #6F6C78;
+                        border: none;
+                        border-radius: 6px;
+                        color: white;
+                    }
+                """)
+            else:
+                btn.setStyleSheet("""
+                    QPushButton {
+                        background: #F0F1F5;
+                        border: none;
+                        border-radius: 6px;
+                        color: #6F6C78;
+                    }
+                    QPushButton:hover {
+                        background: #E0E1E5;
+                    }
+                """)
+
+    def set_scale(self, scale):
+        """Set scale from quick access button"""
+        self.slider.setValue(scale)
+
+    def on_slider_change(self, value):
+        """Handle slider value change"""
+        self.current_scale = value
+        self.percent_label.setText(f"{value}%")
+        self.update_button_styles()
+        self.scale_preview.emit(value)
+
     def get_scale(self):
-        return self.spin.value()
+        return self.current_scale
+
+    def reject(self):
+        """Restore original scale on cancel"""
+        self.scale_preview.emit(self.original_scale)
+        super().reject()
 
 
 class CreditDialog(QDialog):
@@ -695,7 +870,7 @@ class CreditDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Credit")
-        self.setFixedSize(331, 496)
+        self.setFixedSize(331, 480)
         self.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
 
@@ -716,7 +891,7 @@ class CreditDialog(QDialog):
                 background: transparent;
             }
         """)
-        container.setGeometry(0, 0, 331, 496)
+        container.setGeometry(0, 0, 331, 480)
 
         layout = QVBoxLayout(container)
         layout.setContentsMargins(20, 16, 20, 20)
@@ -727,7 +902,7 @@ class CreditDialog(QDialog):
         close_row.addStretch()
         close_btn = QPushButton("×")
         close_btn.setFixedSize(24, 24)
-        close_btn.setFont(QFont(FONT_FAMILY, 18))
+        close_btn.setFont(get_font(18, QFont.Medium))
         close_btn.setStyleSheet("""
             QPushButton {
                 background: transparent;
@@ -756,74 +931,104 @@ class CreditDialog(QDialog):
         logo_container.addWidget(logo)
         logo_container.addStretch()
         layout.addLayout(logo_container)
-        layout.addSpacing(10)
+        layout.addSpacing(20)
 
         # Version info
-        version = QLabel("Version 1.0.0\nRelease 2026.01.09")
-        version.setFont(QFont(FONT_FAMILY, 12, QFont.Bold))
-        version.setStyleSheet("color: #6F6C78; border: none;")
+        version = QLabel("Version 1.0.0\nRelease 2026.01.20")
+        version.setFont(get_font(11, QFont.Bold))
+        version.setStyleSheet("color: #6F6C78; border: none; line-height: 100%;")
         version.setAlignment(Qt.AlignCenter)
         layout.addWidget(version)
-        layout.addSpacing(8)
+        layout.addSpacing(13)
 
         # Made by
         made_by = QLabel("made by 키위캣(@kiwwwicat)")
-        made_by.setFont(QFont(FONT_FAMILY, 12, QFont.Bold))
+        made_by.setFont(get_font(11, QFont.Bold))
         made_by.setStyleSheet("color: #6F6C78; border: none;")
         made_by.setAlignment(Qt.AlignCenter)
         layout.addWidget(made_by)
-        layout.addSpacing(8)
+        layout.addSpacing(13)
 
         # Used Tools
         tools_title = QLabel("Used Tools")
-        tools_title.setFont(QFont(FONT_FAMILY, 12, QFont.Bold))
+        tools_title.setFont(get_font(11, QFont.Bold))
         tools_title.setStyleSheet("color: #6F6C78; border: none;")
         tools_title.setAlignment(Qt.AlignCenter)
         layout.addWidget(tools_title)
 
         tools = QLabel("Claude")
-        tools.setFont(QFont(FONT_FAMILY, 12))
+        tools.setFont(get_font(11, QFont.Bold))
         tools.setStyleSheet("color: #6F6C78; border: none;")
         tools.setAlignment(Qt.AlignCenter)
         layout.addWidget(tools)
-        layout.addSpacing(8)
+        layout.addSpacing(13)
 
         # UI credit
         ui_title = QLabel("UI")
-        ui_title.setFont(QFont(FONT_FAMILY, 12, QFont.Bold))
+        ui_title.setFont(get_font(11, QFont.Bold))
         ui_title.setStyleSheet("color: #6F6C78; border: none;")
         ui_title.setAlignment(Qt.AlignCenter)
         layout.addWidget(ui_title)
 
         ui_credit = QLabel("냐하(@nyahyanyahya)")
-        ui_credit.setFont(QFont(FONT_FAMILY, 12))
+        ui_credit.setFont(get_font(11, QFont.Bold))
         ui_credit.setStyleSheet("color: #6F6C78; border: none;")
         ui_credit.setAlignment(Qt.AlignCenter)
         layout.addWidget(ui_credit)
-        layout.addSpacing(8)
+        layout.addSpacing(13)
 
         # Contact
         contact_title = QLabel("Contact")
-        contact_title.setFont(QFont(FONT_FAMILY, 12, QFont.Bold))
+        contact_title.setFont(get_font(11, QFont.Bold))
         contact_title.setStyleSheet("color: #6F6C78; border: none;")
         contact_title.setAlignment(Qt.AlignCenter)
         layout.addWidget(contact_title)
 
         contact = QLabel("Twitter(X): @kiwwwicat\nEmail: kiwwwicat@naver.com")
-        contact.setFont(QFont(FONT_FAMILY, 12))
-        contact.setStyleSheet("color: #6F6C78; border: none;")
+        contact.setFont(get_font(11, QFont.Bold))
+        contact.setStyleSheet("color: #6F6C78; border: none; line-height: 100%;")
         contact.setAlignment(Qt.AlignCenter)
         layout.addWidget(contact)
-        layout.addSpacing(8)
+        layout.addSpacing(13)
 
         # Copyright
-        copyright_label = QLabel("© 2026 Kiwicat. All rights reserved.")
-        copyright_label.setFont(QFont(FONT_FAMILY, 11))
-        copyright_label.setStyleSheet("color: #A19FA9; border: none;")
+        copyright_label = QLabel("© 2026 Kiwicat.")
+        copyright_label.setFont(get_font(11, QFont.Bold))
+        copyright_label.setStyleSheet("color: #6F6C78; border: none;")
         copyright_label.setAlignment(Qt.AlignCenter)
         layout.addWidget(copyright_label)
+        layout.addSpacing(8)
 
-        layout.addStretch()
+        # License notice (lighter gray)
+        license_notice = QLabel("This program comes with no warranty.\nYou may redistribute it under GNU GPL v3.\nhttps://www.gnu.org/licenses/gpl-3.0.html")
+        license_notice.setFont(get_font(9, QFont.Medium))
+        license_notice.setStyleSheet("color: #C5C4CA; border: none;")
+        license_notice.setAlignment(Qt.AlignCenter)
+        layout.addWidget(license_notice)
+        layout.addSpacing(12)
+
+        # Credit icons at bottom
+        icons_row = QHBoxLayout()
+        icons_row.addStretch()
+
+        # Kiwicat icon (SVG)
+        kiwicat_path = os.path.join(BASE_DIR, 'Kiwicat_gray.svg')
+        if os.path.exists(kiwicat_path):
+            kiwicat_icon = QSvgWidget(kiwicat_path)
+            kiwicat_icon.setFixedSize(32, 32)
+            icons_row.addWidget(kiwicat_icon)
+
+        icons_row.addSpacing(12)
+
+        # Nyangdyu icon (SVG)
+        nyangdyu_path = os.path.join(BASE_DIR, 'Nyangdyu_gray.svg')
+        if os.path.exists(nyangdyu_path):
+            nyangdyu_icon = QSvgWidget(nyangdyu_path)
+            nyangdyu_icon.setFixedSize(32, 32)
+            icons_row.addWidget(nyangdyu_icon)
+
+        icons_row.addStretch()
+        layout.addLayout(icons_row)
 
 
 class HelpDialog(QDialog):
@@ -831,7 +1036,7 @@ class HelpDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Help")
-        self.setFixedSize(502, 254)
+        self.setFixedSize(560, 280)
         self.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
 
@@ -853,7 +1058,7 @@ class HelpDialog(QDialog):
                 background: transparent;
             }
         """)
-        container.setGeometry(0, 0, 502, 254)
+        container.setGeometry(0, 0, 560, 280)
 
         layout = QVBoxLayout(container)
         layout.setContentsMargins(20, 20, 20, 20)
@@ -864,7 +1069,7 @@ class HelpDialog(QDialog):
         close_row.addStretch()
         close_btn = QPushButton("×")
         close_btn.setFixedSize(24, 24)
-        close_btn.setFont(QFont(FONT_FAMILY, 18))
+        close_btn.setFont(get_font(18, QFont.Medium))
         close_btn.setStyleSheet("""
             QPushButton {
                 background: transparent;
@@ -905,10 +1110,10 @@ class HelpDialog(QDialog):
             }
         """)
         desc_layout = QVBoxLayout(desc_frame)
-        desc_layout.setContentsMargins(24, 28, 24, 28)
+        desc_layout.setContentsMargins(24, 20, 24, 20)
 
-        desc = QLabel("이미지를 배경화면 위에 스티커처럼 표시할 수 있는 어플리케이션입니다. 이미지 위치를 바탕화면에 고정할 수도, 최상단으로 고정할 수도 있습니다.")
-        desc.setFont(QFont(FONT_FAMILY, 11))
+        desc = QLabel("이미지를 배경화면 위에 스티커처럼 표시할 수 있는 어플리케이션입니다.\n이미지 위치를 바탕화면에 고정하거나, 최상단에 고정할 수 있습니다.")
+        desc.setFont(get_font(11, QFont.Medium))
         desc.setStyleSheet("color: #6F6C78; border: none; background: transparent;")
         desc.setAlignment(Qt.AlignCenter)
         desc.setWordWrap(True)
@@ -919,7 +1124,7 @@ class HelpDialog(QDialog):
 
         # Link - Figma: underlined text
         link_btn = QPushButton("포스타입에서 자세한 설명글 보기(링크로 이동)")
-        link_btn.setFont(QFont(FONT_FAMILY, 13))
+        link_btn.setFont(get_font(13, QFont.Medium))
         link_btn.setStyleSheet("""
             QPushButton {
                 background: transparent;
@@ -944,6 +1149,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.config = load_config()
         self.overlays = {}  # image_id -> OverlayWindow
+        self.tray = None
 
         self.setup_ui()
         self.setup_tray()
@@ -1015,7 +1221,7 @@ class MainWindow(QMainWindow):
         # Autostart button - 11px Bold, increased height
         self.autostart_btn = QPushButton(f"시작 프로그램으로 설정하기  |  {'ON' if self.config.get('autoStart') else 'OFF'}")
         self.autostart_btn.setFixedSize(247, 36)
-        self.autostart_btn.setFont(QFont(FONT_FAMILY, 11, QFont.Bold))
+        self.autostart_btn.setFont(get_font(11, QFont.Bold))
         self.update_autostart_style()
         self.autostart_btn.clicked.connect(self.toggle_autostart)
         action_btns.addWidget(self.autostart_btn)
@@ -1023,7 +1229,7 @@ class MainWindow(QMainWindow):
         # Add image button - 11px Bold, increased height
         add_btn = QPushButton("+ 이미지 추가하기")
         add_btn.setFixedHeight(36)
-        add_btn.setFont(QFont(FONT_FAMILY, 11, QFont.Bold))
+        add_btn.setFont(get_font(11, QFont.Bold))
         add_btn.setStyleSheet("""
             QPushButton {
                 background: #6F6C78;
@@ -1141,6 +1347,8 @@ class MainWindow(QMainWindow):
             card.toggle_requested.connect(self.toggle_image)
             card.position_changed.connect(self.change_position)
             card.scale_changed.connect(self.change_scale)
+            card.scale_preview_requested.connect(self.preview_scale)
+            card.scale_preview_ended.connect(self.clear_preview_state)
             card.image_changed.connect(self.change_image)
             self.image_list_layout.insertWidget(self.image_list_layout.count() - 1, card)
 
@@ -1155,6 +1363,10 @@ class MainWindow(QMainWindow):
         overlay = OverlayWindow(img_data)
         overlay.position_changed.connect(self.on_overlay_moved)
         overlay.disable_requested.connect(self.on_overlay_disable)
+        overlay.toggle_lock_requested.connect(self.on_overlay_toggle_lock)
+        overlay.show_main_requested.connect(self.show_main_window)
+        overlay.scale_change_requested.connect(self.change_scale)
+        overlay.open_scale_dialog_requested.connect(self.on_open_scale_dialog)
         overlay.show()
         self.overlays[img_data['id']] = overlay
 
@@ -1182,6 +1394,35 @@ class MainWindow(QMainWindow):
                 img['x'] = x
                 img['y'] = y
                 save_config(self.config)
+                break
+
+    def on_overlay_toggle_lock(self, image_id):
+        """Toggle overlay lock (drag enable/disable)"""
+        for img in self.config.get('images', []):
+            if img['id'] == image_id:
+                is_locked = img.get('locked', False)
+                img['locked'] = not is_locked
+                save_config(self.config)
+
+                # Update overlay
+                if image_id in self.overlays:
+                    self.overlays[image_id].image_data['locked'] = not is_locked
+                break
+
+    def show_main_window(self):
+        """Show main settings window"""
+        self.show()
+        self.activateWindow()
+
+    def on_open_scale_dialog(self, image_id):
+        """Open scale dialog for specific image from overlay context menu"""
+        self.show()
+        self.activateWindow()
+        # Find the image card and trigger scale dialog
+        for i in range(self.image_list_layout.count() - 1):
+            widget = self.image_list_layout.itemAt(i).widget()
+            if isinstance(widget, ImageCard) and widget.image_id == image_id:
+                widget.on_scale_click()
                 break
 
     def add_image(self):
@@ -1275,9 +1516,67 @@ class MainWindow(QMainWindow):
                     self.overlays[image_id].update_position_mode(position)
                 break
 
+    def preview_scale(self, image_id, scale):
+        """Preview scale change in real-time without saving to config"""
+        for img in self.config.get('images', []):
+            if img['id'] == image_id:
+                if image_id in self.overlays:
+                    overlay = self.overlays[image_id]
+
+                    # Store original state on first preview call
+                    if not hasattr(overlay, '_preview_origin'):
+                        overlay._preview_origin = {
+                            'x': img.get('x', 0),
+                            'y': img.get('y', 0),
+                            'scale': img.get('scale', 100)
+                        }
+
+                    # Calculate from original state
+                    origin = overlay._preview_origin
+                    original_scale = origin['scale'] / 100.0
+                    new_scale = scale / 100.0
+                    original_width = img.get('width', 100)
+                    original_height = img.get('height', 100)
+
+                    # Original dimensions and center
+                    orig_display_width = int(original_width * original_scale)
+                    orig_display_height = int(original_height * original_scale)
+                    center_x = origin['x'] + orig_display_width // 2
+                    center_y = origin['y'] + orig_display_height // 2
+
+                    # New dimensions and position
+                    new_width = int(original_width * new_scale)
+                    new_height = int(original_height * new_scale)
+                    new_x = center_x - new_width // 2
+                    new_y = center_y - new_height // 2
+
+                    # Update overlay's image_data for preview
+                    overlay.image_data['scale'] = scale
+                    overlay.image_data['x'] = new_x
+                    overlay.image_data['y'] = new_y
+
+                    # Reload and reposition
+                    overlay.load_image()
+                    overlay.move(new_x, new_y)
+                    overlay.update()
+                break
+
+    def clear_preview_state(self, image_id):
+        """Clear preview origin state after dialog closes"""
+        if image_id in self.overlays:
+            overlay = self.overlays[image_id]
+            if hasattr(overlay, '_preview_origin'):
+                delattr(overlay, '_preview_origin')
+
     def change_scale(self, image_id, scale):
         for img in self.config.get('images', []):
             if img['id'] == image_id:
+                # Get current overlay position (after preview) and save it
+                if image_id in self.overlays:
+                    overlay = self.overlays[image_id]
+                    img['x'] = overlay.pos().x()
+                    img['y'] = overlay.pos().y()
+
                 img['scale'] = scale
                 save_config(self.config)
 
@@ -1356,7 +1655,7 @@ class MainWindow(QMainWindow):
         dialog.exec_()
 
     def closeEvent(self, event):
-        # Hide instead of close
+        # Hide to tray instead of closing
         event.ignore()
         self.hide()
 
@@ -1367,17 +1666,22 @@ def main():
     # Single instance check using shared memory
     shared_memory = QSharedMemory("KiwimageAppInstance")
     if not shared_memory.create(1):
-        # Another instance is already running
-        sys.exit(0)
+        # Try to attach and detach to clean up stale shared memory
+        if shared_memory.attach():
+            shared_memory.detach()
+        if not shared_memory.create(1):
+            # Another instance is truly running
+            sys.exit(0)
 
+    # Don't quit when window is closed (hide to tray instead)
     app.setQuitOnLastWindowClosed(False)
 
     # Load fonts
     load_fonts()
 
     window = MainWindow()
-    # Start minimized to tray (don't show main window)
-    window.hide()
+    # Show main window on startup
+    window.show()
 
     sys.exit(app.exec_())
 
