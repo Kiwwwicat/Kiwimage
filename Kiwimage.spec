@@ -13,7 +13,7 @@ a = Analysis(
     excludes=[
         'numpy', 'PIL', 'Pillow', 'pandas', 'matplotlib', 'scipy', 'tkinter',
         'test', 'unittest', 'xmlrpc', 'pydoc', 'doctest', 'argparse', 'optparse',
-        'PyQt5.QtNetwork', 'PyQt5.QtSql', 'PyQt5.QtTest', 'PyQt5.QtXml',
+        'PyQt5.QtSql', 'PyQt5.QtTest', 'PyQt5.QtXml',
         'PyQt5.QtDBus', 'PyQt5.QtDesigner', 'PyQt5.QtHelp', 'PyQt5.QtMultimedia',
         'PyQt5.QtMultimediaWidgets', 'PyQt5.QtOpenGL', 'PyQt5.QtPositioning',
         'PyQt5.QtLocation', 'PyQt5.QtQml', 'PyQt5.QtQuick', 'PyQt5.QtQuickWidgets',

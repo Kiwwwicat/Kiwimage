@@ -10,6 +10,7 @@ from PyQt5.QtWidgets import (
     QGraphicsDropShadowEffect, QSizePolicy
 )
 from PyQt5.QtCore import Qt, QPoint, QSize, pyqtSignal, QRectF, QSharedMemory, QEvent
+from PyQt5.QtNetwork import QLocalServer, QLocalSocket
 from PyQt5.QtGui import QPixmap, QIcon, QImage, QPainter, QColor, QFont, QFontDatabase, QPen, QBrush, QPainterPath, QMovie
 from PyQt5.QtSvg import QSvgRenderer, QSvgWidget
 
@@ -105,7 +106,7 @@ class OverlayWindow(QWidget):
         # Window flags for transparent overlay
         position = image_data.get('position', 'bottom')
         if position == 'top':
-            flags = Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
+            flags = Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
         else:
             flags = Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnBottomHint
         self.setWindowFlags(flags)
@@ -313,7 +314,7 @@ class OverlayWindow(QWidget):
     def update_position_mode(self, position):
         """Update whether window stays on top or bottom"""
         if position == 'top':
-            flags = Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
+            flags = Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
         else:
             flags = Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnBottomHint
 
@@ -938,7 +939,7 @@ class CreditDialog(QDialog):
         layout.addSpacing(20)
 
         # Version info
-        version = QLabel("Version 1.0.0\nRelease 2026.01.20")
+        version = QLabel("Version 1.0.0\nRelease 2026.01.23")
         version.setFont(get_font(11, QFont.Bold))
         version.setStyleSheet("color: #6F6C78; border: none; line-height: 100%;")
         version.setAlignment(Qt.AlignCenter)
@@ -1015,20 +1016,20 @@ class CreditDialog(QDialog):
         icons_row = QHBoxLayout()
         icons_row.addStretch()
 
-        # Kiwicat icon (SVG)
+        # Kiwicat icon (SVG) - 26x25 original size
         kiwicat_path = os.path.join(BASE_DIR, 'Kiwicat_gray.svg')
         if os.path.exists(kiwicat_path):
             kiwicat_icon = QSvgWidget(kiwicat_path)
-            kiwicat_icon.setFixedSize(32, 32)
+            kiwicat_icon.setFixedSize(26, 25)
             icons_row.addWidget(kiwicat_icon)
 
         icons_row.addSpacing(12)
 
-        # Nyangdyu icon (SVG)
+        # Nyangdyu icon (SVG) - 22x25 original size
         nyangdyu_path = os.path.join(BASE_DIR, 'Nyangdyu_gray.svg')
         if os.path.exists(nyangdyu_path):
             nyangdyu_icon = QSvgWidget(nyangdyu_path)
-            nyangdyu_icon.setFixedSize(32, 32)
+            nyangdyu_icon.setFixedSize(22, 25)
             icons_row.addWidget(nyangdyu_icon)
 
         icons_row.addStretch()
@@ -1040,7 +1041,7 @@ class HelpDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Help")
-        self.setFixedSize(560, 280)
+        self.setFixedSize(560, 325)
         self.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
 
@@ -1062,7 +1063,7 @@ class HelpDialog(QDialog):
                 background: transparent;
             }
         """)
-        container.setGeometry(0, 0, 560, 280)
+        container.setGeometry(0, 0, 560, 325)
 
         layout = QVBoxLayout(container)
         layout.setContentsMargins(20, 20, 20, 20)
@@ -1116,7 +1117,7 @@ class HelpDialog(QDialog):
         desc_layout = QVBoxLayout(desc_frame)
         desc_layout.setContentsMargins(24, 20, 24, 20)
 
-        desc = QLabel("이미지를 배경화면 위에 스티커처럼 표시할 수 있는 어플리케이션입니다.\n이미지를 바탕화면에 위치하거나, 최상단에 위치할 수 있습니다.")
+        desc = QLabel("이미지를 배경화면 위에 스티커처럼 표시할 수 있는 어플리케이션입니다.\n이미지를 바탕화면에 위치하거나, 최상단에 위치할 수 있습니다.\n메인 창을 종료해도 스티커는 남아있으며, 앱이 완전히 종료되지 않습니다.\n앱을 완전히 종료할 때는 트레이에서 우클릭한 후 종료 버튼을 눌러주세요.")
         desc.setFont(get_font(11, QFont.Medium))
         desc.setStyleSheet("color: #6F6C78; border: none; background: transparent;")
         desc.setAlignment(Qt.AlignCenter)
@@ -1667,15 +1668,20 @@ def main():
     if os.path.exists(APP_ICON_PATH):
         app.setWindowIcon(QIcon(APP_ICON_PATH))
 
-    # Single instance check using shared memory
-    shared_memory = QSharedMemory("KiwimageAppInstance")
-    if not shared_memory.create(1):
-        # Try to attach and detach to clean up stale shared memory
-        if shared_memory.attach():
-            shared_memory.detach()
-        if not shared_memory.create(1):
-            # Another instance is truly running
-            sys.exit(0)
+    # Single instance check - try to connect to existing instance first
+    socket = QLocalSocket()
+    socket.connectToServer("KiwimageApp")
+    if socket.waitForConnected(500):
+        # Another instance is running, send show signal and exit
+        socket.write(b"show")
+        socket.waitForBytesWritten()
+        socket.disconnectFromServer()
+        sys.exit(0)
+
+    # No existing instance, create server for future connections
+    server = QLocalServer()
+    QLocalServer.removeServer("KiwimageApp")  # Clean up stale server
+    server.listen("KiwimageApp")
 
     # Don't quit when window is closed (hide to tray instead)
     app.setQuitOnLastWindowClosed(False)
@@ -1684,6 +1690,18 @@ def main():
     load_fonts()
 
     window = MainWindow()
+
+    # Handle incoming connections from new instances
+    def on_new_connection():
+        client = server.nextPendingConnection()
+        if client:
+            client.waitForReadyRead()
+            window.show()
+            window.activateWindow()
+            client.disconnectFromServer()
+
+    server.newConnection.connect(on_new_connection)
+
     # Show main window on startup
     window.show()
 
