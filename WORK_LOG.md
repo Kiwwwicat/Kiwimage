@@ -27,4 +27,8 @@
 ## 2026-07-27
 
 - **요청**: 지금 상태 커밋해두고, 코드 리뷰 Fable 5 활용해서 진행한 후에 문제점 개선하고 새 배포본 만들어줘
-  - 상태: 🔄 진행 중
+  - 상태: ✅ 완료
+  - 결과: v1.0.2 릴리스. 전체 코드 리뷰 후 수정 - (1) 이미지 ID를 uuid4로 변경 (PID*1000+len 방식은 충돌 시 이미지 2개 동시 삭제 위험), (2) GIF 오버레이 우클릭 크기 변경이 무시되던 aliasing 버그 수정 (overlay.image_data가 config dict와 동일 객체라 "프리뷰 적용됨" 분기가 항상 참), (3) autostart 레지스트리 exe 경로 따옴표 처리, (4) config 원자적 저장 + 손상 시 .bak 보존, (5) 정적 이미지 프리뷰 pixmap 캐시, (6) autostart 실패 시 경고 표시, (7) 단일 인스턴스 핸들러 GUI 블로킹 제거, (8) top 이미지 재활성화 시 z-order 갱신, (9) 죽은 코드 제거. ruff/ruff-format 첫 적용으로 전체 포맷팅됨
+  - 수정 파일: `main.py`, `.gitignore`
+  - 이슈: 프로젝트 CLAUDE.md가 존재하지 않는 TRAY_MODE/main_taskbar.py/Kiwimage_Tray.spec을 문서화 중 (문서 드리프트). 우클릭 메뉴 "이미지 비활성화" 빨간색은 Qt QSS per-item 한계로 미적용 상태 유지
+  - 다음: 배포본 `배포/Kiwimage/dist/Kiwimage-v1.0.2.exe(+zip)` 업로드 시 public-repo-check 수행
