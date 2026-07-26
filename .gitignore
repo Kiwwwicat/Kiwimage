@@ -18,3 +18,8 @@ assets/screenshots/
 
 # Project instructions
 CLAUDE.md
+
+# Local binaries (release assets, not source)
+*.exe
+*.zip
+지난버전/
