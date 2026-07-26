@@ -2,7 +2,7 @@
 
 바탕화면에 이미지를 스티커처럼 표시할 수 있는 Windows 데스크톱 어플리케이션입니다.
 
-![Version](https://img.shields.io/badge/version-1.0.0-green)
+![Version](https://img.shields.io/badge/version-1.0.2-green)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2B-blue)
 ![Python](https://img.shields.io/badge/python-3.12%2B-yellow)
 

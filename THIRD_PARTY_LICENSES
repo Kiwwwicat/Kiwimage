@@ -1,0 +1,23 @@
+Third-party licenses for Kiwimage
+==================================
+
+Kiwimage is licensed under GPL-3.0 (see LICENSE). It uses the following
+third-party components:
+
+PyQt5 (5.15.x)
+- License: GPL-3.0
+- https://www.riverbankcomputing.com/software/pyqt/
+
+Qt 5 (bundled via PyQt5 wheels)
+- License: GPL-3.0 / LGPL-3.0
+- https://www.qt.io/licensing/
+
+Pretendard font (bundled: Pretendard-Bold.otf, Pretendard-Medium.otf)
+- License: SIL Open Font License 1.1
+- https://github.com/orioncactus/pretendard
+
+PyInstaller (build tool, bootloader embedded in distributed exe)
+- License: GPL-2.0-or-later with Bootloader Exception
+  (the exception permits distributing bundled applications under
+  their own license)
+- https://pyinstaller.org/
