@@ -13,6 +13,7 @@ Qt 5 (bundled via PyQt5 wheels)
 - https://www.qt.io/licensing/
 
 Pretendard font (bundled: Pretendard-Bold.otf, Pretendard-Medium.otf)
+- Copyright (c) 2021 Kil Hyung-jin
 - License: SIL Open Font License 1.1
 - https://github.com/orioncactus/pretendard
 

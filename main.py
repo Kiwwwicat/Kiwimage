@@ -5,6 +5,7 @@ import uuid
 import webbrowser
 import winreg
 import ctypes
+import logging
 from PyQt5.QtWidgets import (
     QApplication,
     QMainWindow,
@@ -95,12 +96,29 @@ def get_icon_path(name):
     return os.path.join(ICONS_DIR, f"{name}.svg")
 
 
+def sanitize_config(data):
+    """Return config dict with unusable image entries dropped, or None if the
+    top level is not a dict."""
+    if not isinstance(data, dict):
+        return None
+    images = data.get("images", [])
+    if not isinstance(images, list):
+        images = []
+    data["images"] = [
+        img for img in images if isinstance(img, dict) and "id" in img
+    ]
+    return data
+
+
 def load_config():
     """Load configuration from file"""
     if os.path.exists(CONFIG_FILE):
         try:
             with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-                return json.load(f)
+                data = sanitize_config(json.load(f))
+            if data is not None:
+                return data
+            raise ValueError("config top level is not an object")
         except (OSError, ValueError):
             # Corrupted config: keep it aside instead of silently overwriting
             try:
@@ -112,11 +130,26 @@ def load_config():
 
 def save_config(config):
     """Save configuration to file (atomic write to survive crash mid-save)"""
-    os.makedirs(CONFIG_DIR, exist_ok=True)
     tmp_file = CONFIG_FILE + ".tmp"
-    with open(tmp_file, "w", encoding="utf-8") as f:
-        json.dump(config, f, indent=2, ensure_ascii=False)
-    os.replace(tmp_file, CONFIG_FILE)
+    try:
+        os.makedirs(CONFIG_DIR, exist_ok=True)
+        with open(tmp_file, "w", encoding="utf-8") as f:
+            json.dump(config, f, indent=2, ensure_ascii=False)
+        os.replace(tmp_file, CONFIG_FILE)
+    except OSError as e:
+        logging.getLogger("Kiwimage").warning("save_config failed: %s", e)
+        try:
+            os.remove(tmp_file)
+        except OSError:
+            pass
+
+
+def autostart_path_differs(registered, executable):
+    """True if the Run registry value does not point at `executable`."""
+    if not isinstance(registered, str):
+        return True
+    reg = os.path.normcase(os.path.normpath(registered.strip().strip('"')))
+    return reg != os.path.normcase(os.path.normpath(executable))
 
 
 class OverlayWindow(QWidget):
@@ -1165,7 +1198,7 @@ class CreditDialog(QDialog):
         layout.addSpacing(20)
 
         # Version info
-        version = QLabel("Version 1.0.2\nRelease 2026.07.27")
+        version = QLabel("Version 1.0.3\nRelease 2026.11.28")
         version.setFont(get_font(11, QFont.Bold))
         version.setStyleSheet("color: #6F6C78; border: none; line-height: 100%;")
         version.setAlignment(Qt.AlignCenter)
@@ -1387,6 +1420,7 @@ class MainWindow(QMainWindow):
         self.config = load_config()
         self.overlays = {}  # image_id -> OverlayWindow
         self.tray = None
+        self.repair_autostart_path()
 
         self.setup_ui()
         self.setup_tray()
@@ -2010,6 +2044,27 @@ class MainWindow(QMainWindow):
             f"시작 프로그램으로 설정하기  |  {'ON' if new_state else 'OFF'}"
         )
         self.update_autostart_style()
+
+    def repair_autostart_path(self):
+        """If autostart is ON but the Run entry points at another exe path
+        (app was moved/renamed), re-register the current path."""
+        if not (self.config.get("autoStart") and getattr(sys, "frozen", False)):
+            return
+        try:
+            key = winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\CurrentVersion\Run",
+                0,
+                winreg.KEY_QUERY_VALUE,
+            )
+            try:
+                registered, _ = winreg.QueryValueEx(key, "Kiwimage")
+            finally:
+                winreg.CloseKey(key)
+        except OSError:
+            return
+        if autostart_path_differs(registered, sys.executable):
+            self.set_autostart(True)
 
     def set_autostart(self, enabled):
         """Add or remove app from Windows startup. Returns True on success."""
