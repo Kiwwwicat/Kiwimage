@@ -2,7 +2,7 @@
 
 바탕화면에 이미지를 스티커처럼 표시할 수 있는 Windows 데스크톱 어플리케이션입니다.
 
-![Version](https://img.shields.io/badge/version-1.0.3-green)
+![Version](https://img.shields.io/badge/version-1.0.4-green)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2B-blue)
 ![Python](https://img.shields.io/badge/python-3.12%2B-yellow)
 
@@ -24,7 +24,7 @@
 ## 설치 방법
 
 ### 실행 파일 다운로드
-[Releases](https://github.com/Kiwwwicat/Kiwimage/releases)에서 `Kiwimage-vX.Y.Z.exe`(예: `Kiwimage-v1.0.3.exe`)를 다운로드하여 실행하세요.
+[Releases](https://github.com/Kiwwwicat/Kiwimage/releases)에서 `Kiwimage-vX.Y.Z.exe`(예: `Kiwimage-v1.0.4.exe`)를 다운로드하여 실행하세요.
 
 ### 소스에서 실행
 ```bash

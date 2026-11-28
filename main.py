@@ -24,7 +24,7 @@ from PyQt5.QtWidgets import (
     QDialog,
     QMessageBox,
 )
-from PyQt5.QtCore import Qt, QPoint, QSize, pyqtSignal, QEvent, QTimer
+from PyQt5.QtCore import Qt, QPoint, QRect, QSize, pyqtSignal, QEvent, QTimer
 from PyQt5.QtNetwork import QLocalServer, QLocalSocket
 from PyQt5.QtGui import (
     QPixmap,
@@ -96,17 +96,62 @@ def get_icon_path(name):
     return os.path.join(ICONS_DIR, f"{name}.svg")
 
 
+def _to_int(value, default=None):
+    """int(value) for real numbers (bool excluded, NaN/inf rejected)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    try:
+        return int(value)
+    except (ValueError, OverflowError):
+        return default
+
+
+def sanitize_image_entry(img):
+    """Normalise one image entry in place so wrong-typed values from a hand
+    edited / old config cannot crash the UI. Returns None to drop the entry."""
+    if not isinstance(img, dict):
+        return None
+    if not isinstance(img.get("id"), str) or not img["id"]:
+        return None
+    if not isinstance(img.get("path"), str):
+        img["path"] = ""
+    if not isinstance(img.get("name"), str):
+        img["name"] = os.path.basename(img["path"]) or "Unknown"
+    for key in ("width", "height"):
+        v = _to_int(img.get(key))
+        img[key] = v if v is not None and 0 < v <= 1000000 else 100
+    scale = _to_int(img.get("scale"))
+    img["scale"] = 100 if scale is None else max(10, min(200, scale))
+    x, y = _to_int(img.get("x")), _to_int(img.get("y"))
+    if x is None or y is None or abs(x) > 1000000 or abs(y) > 1000000:
+        x = y = None
+    img["x"], img["y"] = x, y
+    if img.get("position") not in ("top", "bottom"):
+        img["position"] = "bottom"
+    for key, default in (("enabled", True), ("locked", False)):
+        if not isinstance(img.get(key), bool):
+            img[key] = default
+    if "z_order" in img:
+        img["z_order"] = _to_int(img.get("z_order"), 0)
+    return img
+
+
 def sanitize_config(data):
-    """Return config dict with unusable image entries dropped, or None if the
-    top level is not a dict."""
+    """Return config dict with unusable image entries dropped/normalised, or
+    None if the top level is not a dict."""
     if not isinstance(data, dict):
         return None
     images = data.get("images", [])
     if not isinstance(images, list):
         images = []
-    data["images"] = [
-        img for img in images if isinstance(img, dict) and "id" in img
-    ]
+    clean, seen = [], set()
+    for img in images:
+        img = sanitize_image_entry(img)
+        if img is not None and img["id"] not in seen:
+            seen.add(img["id"])
+            clean.append(img)
+    data["images"] = clean
+    data["autoStart"] = data.get("autoStart") is True
     return data
 
 
@@ -114,12 +159,12 @@ def load_config():
     """Load configuration from file"""
     if os.path.exists(CONFIG_FILE):
         try:
-            with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+            with open(CONFIG_FILE, "r", encoding="utf-8-sig") as f:
                 data = sanitize_config(json.load(f))
             if data is not None:
                 return data
             raise ValueError("config top level is not an object")
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             # Corrupted config: keep it aside instead of silently overwriting
             try:
                 os.replace(CONFIG_FILE, CONFIG_FILE + ".bak")
@@ -136,7 +181,7 @@ def save_config(config):
         with open(tmp_file, "w", encoding="utf-8") as f:
             json.dump(config, f, indent=2, ensure_ascii=False)
         os.replace(tmp_file, CONFIG_FILE)
-    except OSError as e:
+    except (OSError, TypeError, ValueError) as e:
         logging.getLogger("Kiwimage").warning("save_config failed: %s", e)
         try:
             os.remove(tmp_file)
@@ -204,15 +249,27 @@ class OverlayWindow(QWidget):
         # Set position
         x = image_data.get("x")
         y = image_data.get("y")
-        if x is not None and y is not None:
+        if x is not None and y is not None and self._is_reachable(x, y):
             self.move(x, y)
         else:
-            # Center on screen
+            # Center on screen (also when the saved position is off every
+            # screen, e.g. after a monitor was unplugged)
             screen = QApplication.primaryScreen().geometry()
             self.move(
                 (screen.width() - self.width()) // 2,
                 (screen.height() - self.height()) // 2,
             )
+
+    def _is_reachable(self, x, y):
+        """True if enough of the window at (x, y) lies on a screen to grab it."""
+        need_w = min(self.width(), 40)
+        need_h = min(self.height(), 40)
+        rect = QRect(x, y, self.width(), self.height())
+        for screen in QApplication.screens():
+            part = rect.intersected(screen.availableGeometry())
+            if part.width() >= need_w and part.height() >= need_h:
+                return True
+        return False
 
     def set_topmost(self):
         """Set window as topmost using Windows API"""
@@ -256,7 +313,10 @@ class OverlayWindow(QWidget):
         path = self.image_data.get("path", "")
         scale = self.image_data.get("scale", 100) / 100.0
 
-        if os.path.exists(path):
+        if not os.path.isfile(path):
+            self.pixmap = QPixmap()
+            self.setFixedSize(1, 1)
+        else:
             # Check if it's a GIF
             is_gif = path.lower().endswith(".gif")
 
@@ -330,6 +390,7 @@ class OverlayWindow(QWidget):
                 else:
                     self.movie = None
                     self.pixmap = QPixmap()
+                    self.setFixedSize(1, 1)
             else:
                 # Clean up any existing GIF resources
                 if self.movie is not None:
@@ -358,6 +419,7 @@ class OverlayWindow(QWidget):
                     self.setFixedSize(self.pixmap.size())
                 else:
                     self.pixmap = QPixmap()
+                    self.setFixedSize(1, 1)
 
     def paintEvent(self, event):
         """Paint the image (only for non-GIF images)"""
@@ -894,10 +956,14 @@ class ImageCard(QFrame):
         if path:
             # Get image dimensions using QImage
             img = QImage(path)
-            if not img.isNull():
-                width, height = img.width(), img.height()
-            else:
-                width, height = 200, 200
+            if img.isNull():
+                QMessageBox.warning(
+                    self,
+                    "Kiwimage",
+                    "이미지를 불러올 수 없습니다.\n파일이 손상되었거나 지원하지 않는 형식입니다.",
+                )
+                return
+            width, height = img.width(), img.height()
 
             name = os.path.basename(path)
 
@@ -1198,7 +1264,7 @@ class CreditDialog(QDialog):
         layout.addSpacing(20)
 
         # Version info
-        version = QLabel("Version 1.0.3\nRelease 2026.11.28")
+        version = QLabel("Version 1.0.4\nRelease 2026.11.29")
         version.setFont(get_font(11, QFont.Bold))
         version.setStyleSheet("color: #6F6C78; border: none; line-height: 100%;")
         version.setAlignment(Qt.AlignCenter)
@@ -1599,7 +1665,7 @@ class MainWindow(QMainWindow):
         menu = QMenu()
 
         show_action = QAction("앱 열기", self)
-        show_action.triggered.connect(self.show)
+        show_action.triggered.connect(self.show_main_window)
         menu.addAction(show_action)
 
         menu.addSeparator()
@@ -1614,8 +1680,7 @@ class MainWindow(QMainWindow):
 
     def on_tray_activated(self, reason):
         if reason == QSystemTrayIcon.Trigger:
-            self.show()
-            self.activateWindow()
+            self.show_main_window()
 
     def refresh_image_list(self):
         # Clear existing items
@@ -1721,8 +1786,23 @@ class MainWindow(QMainWindow):
             if img_data.get("enabled", True):
                 self.create_overlay(img_data)
 
+    def recreate_overlay(self, image_id):
+        """Deferred re-create: only if the entry still exists, is enabled and
+        has no overlay yet (it may have been deleted/disabled meanwhile)."""
+        if image_id in self.overlays:
+            return
+        for img in self.config.get("images", []):
+            if img["id"] == image_id and img.get("enabled", True):
+                self.create_overlay(img)
+                break
+
     def create_overlay(self, img_data):
         """Create a single overlay window"""
+        old = self.overlays.pop(img_data["id"], None)
+        if old is not None:
+            old.cleanup()
+            old.hide()
+            old.deleteLater()
         overlay = OverlayWindow(img_data)
         overlay.position_changed.connect(self.on_overlay_moved)
         overlay.disable_requested.connect(self.on_overlay_disable)
@@ -1809,14 +1889,16 @@ class MainWindow(QMainWindow):
                 break
 
     def show_main_window(self):
-        """Show main settings window"""
+        """Show main settings window (restoring it if minimized)"""
+        if self.isMinimized():
+            self.showNormal()
         self.show()
+        self.raise_()
         self.activateWindow()
 
     def on_open_scale_dialog(self, image_id):
         """Open scale dialog for specific image from overlay context menu"""
-        self.show()
-        self.activateWindow()
+        self.show_main_window()
         # Find the image card and trigger scale dialog
         for i in range(self.image_list_layout.count() - 1):
             widget = self.image_list_layout.itemAt(i).widget()
@@ -1832,10 +1914,12 @@ class MainWindow(QMainWindow):
         if path:
             # Get image dimensions using QImage
             img = QImage(path)
-            if not img.isNull():
-                width, height = img.width(), img.height()
-            else:
-                width, height = 200, 200
+            if img.isNull():
+                QMessageBox.warning(
+                    self, "Kiwimage", "이미지를 불러올 수 없습니다.\n파일이 손상되었거나 지원하지 않는 형식입니다."
+                )
+                return
+            width, height = img.width(), img.height()
 
             # Calculate initial scale
             screen = QApplication.primaryScreen().geometry()
@@ -1998,7 +2082,7 @@ class MainWindow(QMainWindow):
                         overlay.deleteLater()
                         if img.get("enabled", True):
                             QTimer.singleShot(
-                                0, lambda img_data=img: self.create_overlay(img_data)
+                                0, lambda i=image_id: self.recreate_overlay(i)
                             )
                 break
 
@@ -2021,7 +2105,7 @@ class MainWindow(QMainWindow):
                     if img.get("enabled", True):
                         # Delay creation to ensure proper cleanup
                         QTimer.singleShot(
-                            0, lambda img_data=img: self.create_overlay(img_data)
+                            0, lambda i=image_id: self.recreate_overlay(i)
                         )
                 break
 
@@ -2082,15 +2166,16 @@ class MainWindow(QMainWindow):
                 winreg.HKEY_CURRENT_USER, key_path, 0, winreg.KEY_SET_VALUE
             )
 
-            if enabled:
-                winreg.SetValueEx(key, app_name, 0, winreg.REG_SZ, exe_path)
-            else:
-                try:
-                    winreg.DeleteValue(key, app_name)
-                except FileNotFoundError:
-                    pass
-
-            winreg.CloseKey(key)
+            try:
+                if enabled:
+                    winreg.SetValueEx(key, app_name, 0, winreg.REG_SZ, exe_path)
+                else:
+                    try:
+                        winreg.DeleteValue(key, app_name)
+                    except FileNotFoundError:
+                        pass
+            finally:
+                winreg.CloseKey(key)
             return True
         except OSError:
             return False
@@ -2146,8 +2231,7 @@ def main():
         client = server.nextPendingConnection()
         if client:
             client.close()
-        window.show()
-        window.activateWindow()
+        window.show_main_window()
 
     server.newConnection.connect(on_new_connection)
 
